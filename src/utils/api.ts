@@ -1,11 +1,11 @@
-let authToken = localStorage.getItem('finary_pin_token') || '';
+let authToken = localStorage.getItem('aureo_pin_token') || '';
 
 export function setAuthToken(token: string) {
   authToken = token;
   if (token) {
-    localStorage.setItem('finary_pin_token', token);
+    localStorage.setItem('aureo_pin_token', token);
   } else {
-    localStorage.removeItem('finary_pin_token');
+    localStorage.removeItem('aureo_pin_token');
   }
 }
 
@@ -15,12 +15,12 @@ export async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<
     headers.set('Content-Type', 'application/json');
   }
   if (authToken) {
-    headers.set('x-finary-token', authToken);
+    headers.set('x-aureo-token', authToken);
   }
 
   const res = await fetch(url, { ...init, headers });
   if (res.status === 401) {
-    window.dispatchEvent(new CustomEvent('finary:pin-required'));
+    window.dispatchEvent(new CustomEvent('aureo:pin-required'));
     throw new Error('Code PIN requis');
   }
   if (!res.ok) {

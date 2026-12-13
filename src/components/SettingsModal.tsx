@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, Download, Lock, RefreshCw, RotateCcw, Server, Smartphone, Trash2, X } from 'lucide-react';
+import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, X } from 'lucide-react';
 import type { AppSettings, SyncLog } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 
@@ -94,14 +94,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </div>
 
       <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {/* Tailscale & Mobile PWA URLs */}
         <section style={{ background: '#18181E', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <Server size={16} color="var(--gold)" />
             <h2 style={{ fontSize: '0.94rem', fontWeight: 600 }}>Accès Local, Mobile & Tailscale</h2>
           </div>
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Le serveur écoute sur toutes les interfaces (`0.0.0.0`). Sur téléphone (Safari iOS / Chrome Android), ouvrez l’URL Tailscale puis faites « Ajouter à l’écran d’accueil » pour l’installer comme une app native.
+            Le serveur écoute sur toutes les interfaces (`0.0.0.0`). Sur téléphone (Safari iOS / Chrome Android), ouvrez l’URL Tailscale puis faites « Ajouter à l’écran d’accueil » pour l’installer comme une app.
           </p>
           {network && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -140,7 +139,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </section>
 
-        {/* General + Auto-refresh + PIN */}
         <form onSubmit={saveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="form-grid">
             <div className="field">
@@ -159,7 +157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div className="field full">
               <label htmlFor="set-pin" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Lock size={13} /> Code PIN d’accès (optionnel, utile via Tailscale) —{' '}
+                <Lock size={13} /> Code PIN d’accès (optionnel, recommandé pour Tailscale) —{' '}
                 {settings.has_pin ? 'Actif' : 'Désactivé'}
               </label>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -210,12 +208,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </form>
 
-        {/* Sync Logs */}
         <section>
           <h2 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 8 }}>
             Historique d’actualisation ({logs.length})
           </h2>
           <div style={{ maxHeight: 170, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {logs.length === 0 && (
+              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Aucune synchronisation enregistrée pour le moment.
+              </p>
+            )}
             {logs.map((l) => (
               <div
                 key={l.id}
@@ -241,23 +243,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </section>
 
-        {/* Reset / Empty Portfolio */}
-        <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={async () => {
-              await apiFetch('/api/settings/restore-demo', { method: 'POST' });
-              onUpdated();
-              onClose();
-            }}
-          >
-            <RotateCcw size={14} /> Restaurer données démo
-          </button>
-
+        <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
           {!confirmClear ? (
             <button type="button" className="btn-secondary" style={{ color: 'var(--red)' }} onClick={() => setConfirmClear(true)}>
-              <Trash2 size={14} /> Vider la démo (démarrer à zéro)
+              <Trash2 size={14} /> Tout effacer (repartir de 0 €)
             </button>
           ) : (
             <button
@@ -270,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClose();
               }}
             >
-              Confirmer : tout effacer et partir de 0 €
+              Confirmer : supprimer tous mes comptes & transactions
             </button>
           )}
         </section>

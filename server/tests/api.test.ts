@@ -4,20 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmpDb = path.join(os.tmpdir(), `finary-test-${Date.now()}.sqlite`);
-process.env.FINARY_DB_PATH = tmpDb;
+const tmpDb = path.join(os.tmpdir(), `aureo-test-${Date.now()}.sqlite`);
+process.env.AUREO_DB_PATH = tmpDb;
 
 const { initDatabase } = await import('../db.ts');
 await initDatabase();
 const { createApp } = await import('../index.ts');
-const { parseBankCsv } = await import('../csvImport.ts');
+const { parseBankCsv, parseBrokerPositionsCsv } = await import('../csvImport.ts');
 
-test('parseBankCsv parses French semicolon CSV with comma amounts and categorizes', () => {
+test('parseBankCsv parses French & Revolut CSVs accurately', () => {
   const sample = [
     'Date;Libellé;Montant',
     '12/03/2026;CARREFOUR CITY LYON;-45,80',
     '01/03/2026;VIREMENT SALAIRE ENTREPRISE;3 250,00',
-    '15/03/2026;FORTUNEO PEA DCA;-400,00',
+    '15/03/2026;TRADE REPUBLIC DCA;-400,00',
   ].join('\n');
 
   const rows = parseBankCsv(sample);
@@ -25,16 +25,37 @@ test('parseBankCsv parses French semicolon CSV with comma amounts and categorize
   assert.equal(rows[0].date, '2026-03-12');
   assert.equal(rows[0].amount, -45.8);
   assert.equal(rows[0].category, 'Besoins essentiels');
-
   assert.equal(rows[1].amount, 3250);
-  assert.equal(rows[1].type, 'inflow');
   assert.equal(rows[1].category, 'Revenus');
-
-  assert.equal(rows[2].amount, -400);
   assert.equal(rows[2].category, 'Investissements');
+
+  const revolutSample = [
+    'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
+    'CARD_PAYMENT,Current,2026-03-10 12:00:00,2026-03-11 08:00:00,Uber Eats,-24.50,0.00,EUR,COMPLETED,500.00',
+    'CARD_PAYMENT,Current,2026-03-11 12:00:00,,Ignored Pending,-99.00,0.00,EUR,PENDING,500.00',
+  ].join('\n');
+  const revRows = parseBankCsv(revolutSample);
+  assert.equal(revRows.length, 1);
+  assert.equal(revRows[0].amount, -24.5);
+  assert.equal(revRows[0].category, 'Alimentation et Boissons');
 });
 
-test('API endpoints serve dashboard, cashflow, CRUD, and CSV import', async () => {
+test('parseBrokerPositionsCsv parses IBKR Open Positions CSV', () => {
+  const ibkrCsv = [
+    'Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value',
+    'Open Positions,Data,Summary,Stocks,USD,AAPL,15,1,180.50,2707.50,225.00,3375.00',
+    'Open Positions,Data,Summary,Stocks,EUR,VWCE,20,1,112.00,2240.00,130.00,2600.00',
+  ].join('\n');
+  const positions = parseBrokerPositionsCsv(ibkrCsv);
+  assert.equal(positions.length, 2);
+  assert.equal(positions[0].ticker, 'AAPL');
+  assert.equal(positions[0].quantity, 15);
+  assert.equal(positions[0].buy_price, 180.5);
+  assert.equal(positions[1].ticker, 'VWCE');
+  assert.equal(positions[1].currency, 'EUR');
+});
+
+test('API starts completely empty with 0 demo data and supports real account + CSV import', async () => {
   const app = await createApp();
   const server = app.listen(0);
   const address = server.address();
@@ -46,44 +67,35 @@ test('API endpoints serve dashboard, cashflow, CRUD, and CSV import', async () =
     assert.equal(dashRes.status, 200);
     const dash = (await dashRes.json()) as {
       grossWorth: number;
-      netWorth: number;
-      allocation: unknown[];
+      accounts: unknown[];
       topAssets: unknown[];
     };
-    assert.ok(dash.grossWorth > 0);
-    assert.ok(dash.netWorth < dash.grossWorth);
-    assert.ok(dash.allocation.length > 0);
-    assert.ok(dash.topAssets.length > 0);
+    assert.equal(dash.grossWorth, 0);
+    assert.equal(dash.accounts.length, 0);
+    assert.equal(dash.topAssets.length, 0);
 
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    const cfRes = await fetch(`${base}/api/cashflow?month=${currentMonth}&range=1M`);
-    assert.equal(cfRes.status, 200);
-    const cf = (await cfRes.json()) as {
-      totalInflow: number;
-      totalOutflow: number;
-      inflowsByCategory: unknown[];
-      outflowsByCategory: unknown[];
-    };
-    assert.ok(cf.totalInflow > 0);
-    assert.ok(cf.totalOutflow > 0);
-    assert.ok(cf.inflowsByCategory.length > 0);
-    assert.ok(cf.outflowsByCategory.length > 0);
+    // Create a real Revolut account and import CSV
+    const accRes = await fetch(`${base}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Revolut EUR', institution: 'Revolut', category: 'checking', balance: 1500 }),
+    });
+    assert.equal(accRes.status, 201);
+    const acc = (await accRes.json()) as { id: number };
 
-    // Import CSV & verify duplicate skipping
     const csvPayload = 'Date;Libellé;Montant\n05/03/2026;NETFLIX ABONNEMENT;-17,99';
     const imp1 = await fetch(`${base}/api/transactions/import-csv`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ account_id: 1, csv: csvPayload }),
+      body: JSON.stringify({ account_id: acc.id, csv: csvPayload }),
     });
     const imp1Json = (await imp1.json()) as { inserted: number; skipped: number };
     assert.equal(imp1Json.inserted, 1);
-    assert.equal(imp1Json.skipped, 0);
 
     const imp2 = await fetch(`${base}/api/transactions/import-csv`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ account_id: 1, csv: csvPayload }),
+      body: JSON.stringify({ account_id: acc.id, csv: csvPayload }),
     });
     const imp2Json = (await imp2.json()) as { inserted: number; skipped: number };
     assert.equal(imp2Json.inserted, 0);

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, PieChart, BarChart3, ArrowUpRight } from 'lucide-react';
-import type { DashboardSummary } from '../../shared/types';
+import { ChevronLeft, ChevronRight, PieChart, BarChart3, ArrowUpRight, Plus, TrendingUp, CreditCard } from 'lucide-react';
+import type { AssetCategory, DashboardSummary } from '../../shared/types';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur } from '../utils/format';
 import { DonutChart, MiniSparkline, PatrimoineAreaChart } from './Charts';
 
@@ -12,6 +12,7 @@ interface SyntheseViewProps {
   onChangeCategory: (c: string) => void;
   hideBalances: boolean;
   onNavigate: (tab: 'patrimoine' | 'budget' | 'analyse') => void;
+  onQuickAdd: (cat: AssetCategory, institution?: string) => void;
 }
 
 const RANGES = ['1J', '7J', '1M', '1A', 'YTD', 'TOUT'] as const;
@@ -24,6 +25,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
   onChangeCategory,
   hideBalances,
   onNavigate,
+  onQuickAdd,
 }) => {
   const [metric, setMetric] = useState<'gross' | 'net' | 'financial'>('gross');
   const [chartMode, setChartMode] = useState<'value' | 'performance'>('value');
@@ -47,10 +49,44 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
 
   const visibleAssets = sortedAssets.slice(carouselOffset, carouselOffset + 5);
 
+  if (data.accounts.length === 0) {
+    return (
+      <section className="card" style={{ padding: '34px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div>
+          <span className="brand-badge" style={{ marginBottom: 10, display: 'inline-block' }}>
+            Démarrage réel · 0 €
+          </span>
+          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: 8 }}>
+            Ajoute tes vrais comptes & investissements
+          </h1>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', maxWidth: 640, lineHeight: 1.5 }}>
+            Aucune donnée de démonstration. Connecte manuellement ou importe en CSV tes comptes{' '}
+            <strong>Interactive Brokers (IBKR)</strong>, <strong>Trade Republic</strong>, <strong>Revolut</strong>,{' '}
+            <strong>BoursoBank</strong>, PEA, Cryptos ou Immobilier, puis suis ton cashflow mensuel en direct.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className="btn-gold" onClick={() => onQuickAdd('cto', 'Interactive Brokers')}>
+            <TrendingUp size={15} /> Ajouter IBKR (CTO)
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onQuickAdd('cto', 'Trade Republic')}>
+            <TrendingUp size={15} /> Ajouter Trade Republic
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onQuickAdd('checking', 'Revolut')}>
+            <CreditCard size={15} /> Ajouter Revolut
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onQuickAdd('pea')}>
+            <Plus size={15} /> Autre compte (PEA, Crypto, Immo...)
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <>
       <div className="dashboard-grid">
-        {/* Left Hero Card */}
         <section className="card">
           <div className="card-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -149,7 +185,6 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           </div>
         </section>
 
-        {/* Right Allocation Card */}
         <section className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div className="card-header">
             <h2 className="card-title">Allocation</h2>
@@ -218,7 +253,6 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
         </section>
       </div>
 
-      {/* Bottom Ma Performance Section */}
       <section className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -292,89 +326,87 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           </div>
         </div>
 
-        <div className="perf-grid">
-          {visibleAssets.map((asset) => {
-            const positive = asset.gainEur >= 0;
-            const cfg = CATEGORY_CONFIG[asset.category];
-            return (
-              <div key={asset.id} className="perf-card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <div
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: '50%',
-                      background: `${cfg?.color || '#E8C082'}22`,
-                      border: `1px solid ${cfg?.color || '#E8C082'}55`,
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      color: cfg?.color || '#E8C082',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {(asset.ticker || asset.name).slice(0, 3).toUpperCase()}
-                  </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
+        {visibleAssets.length === 0 ? (
+          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+            Aucun actif d’investissement ajouté pour le moment.
+          </div>
+        ) : (
+          <div className="perf-grid">
+            {visibleAssets.map((asset) => {
+              const positive = asset.gainEur >= 0;
+              const cfg = CATEGORY_CONFIG[asset.category];
+              return (
+                <div key={asset.id} className="perf-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     <div
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
+                        width: 34,
+                        height: 34,
+                        borderRadius: '50%',
+                        background: `${cfg?.color || '#E8C082'}22`,
+                        border: `1px solid ${cfg?.color || '#E8C082'}55`,
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: cfg?.color || '#E8C082',
+                        flexShrink: 0,
                       }}
                     >
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          fontSize: '0.86rem',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {asset.name}
-                      </span>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-                        #{asset.rank}
-                      </span>
+                      {(asset.ticker || asset.name).slice(0, 3).toUpperCase()}
                     </div>
-                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                      {asset.isin || asset.ticker || cfg?.label}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            fontSize: '0.86rem',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {asset.name}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                          #{asset.rank}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                        {asset.isin || asset.ticker || cfg?.label}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
-                  <div>
-                    <div className="tabular" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-                      {formatEur(asset.totalValue, hideBalances)}
+                  <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
+                    <div>
+                      <div className="tabular" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                        {formatEur(asset.totalValue, hideBalances)}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                        <span
+                          className="tabular"
+                          style={{
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
+                            color: positive ? 'var(--green)' : 'var(--red)',
+                          }}
+                        >
+                          {formatSignedEur(asset.gainEur, hideBalances)}
+                        </span>
+                        <span className={positive ? 'badge-pos tabular' : 'badge-neg tabular'}>
+                          {formatPct(asset.gainPct, hideBalances)}
+                        </span>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                      <span
-                        className="tabular"
-                        style={{
-                          fontSize: '0.76rem',
-                          fontWeight: 600,
-                          color: positive ? 'var(--green)' : 'var(--red)',
-                        }}
-                      >
-                        {formatSignedEur(asset.gainEur, hideBalances)}
-                      </span>
-                      <span className={positive ? 'badge-pos tabular' : 'badge-neg tabular'}>
-                        {formatPct(asset.gainPct, hideBalances)}
-                      </span>
-                    </div>
+                    <MiniSparkline data={asset.sparkline} positive={positive} />
                   </div>
-                  <MiniSparkline data={asset.sparkline} positive={positive} />
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
-      <ChevronDown size={0} style={{ display: 'none' }} />
     </>
   );
 };

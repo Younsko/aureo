@@ -1,7 +1,7 @@
 {
-  "name": "Finary Local — Patrimoine & Cashflow",
-  "short_name": "Finary Local",
-  "description": "Suivi complet de patrimoine, investissements live et cashflow mensuel auto-hébergé.",
+  "name": "Aureo — Patrimoine & Cashflow",
+  "short_name": "Aureo",
+  "description": "Suivi personnel de patrimoine, courtiers live (IBKR, Trade Republic, Revolut) et cashflow mensuel.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0B0B0D",

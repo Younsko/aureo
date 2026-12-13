@@ -1,7 +1,7 @@
 services:
-  finary-local:
+  aureo:
     build: .
-    container_name: finary-local
+    container_name: aureo-wealth
     restart: unless-stopped
     ports:
       - "3000:3000"

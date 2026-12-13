@@ -39,6 +39,7 @@ export function App() {
 
   const [wealthModalOpen, setWealthModalOpen] = useState(false);
   const [wealthInitialCat, setWealthInitialCat] = useState<AssetCategory | null>(null);
+  const [wealthInitialInstitution, setWealthInitialInstitution] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [pinLocked, setPinLocked] = useState(false);
@@ -71,9 +72,9 @@ export function App() {
 
   useEffect(() => {
     const onPinReq = () => setPinLocked(true);
-    window.addEventListener('finary:pin-required', onPinReq);
+    window.addEventListener('aureo:pin-required', onPinReq);
     loadAll();
-    return () => window.removeEventListener('finary:pin-required', onPinReq);
+    return () => window.removeEventListener('aureo:pin-required', onPinReq);
   }, [loadAll]);
 
   const handleToggleHide = async () => {
@@ -153,7 +154,7 @@ export function App() {
               <Lock size={22} color="var(--gold)" />
             </div>
           </div>
-          <h1 style={{ fontSize: '1.2rem' }}>Finary Local verrouillé</h1>
+          <h1 style={{ fontSize: '1.2rem' }}>Aureo verrouillé</h1>
           <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Entrez votre code PIN pour accéder à votre patrimoine.
           </p>
@@ -198,11 +199,10 @@ export function App() {
         hour: '2-digit',
         minute: '2-digit',
       })
-    : '—';
+    : 'Prêt';
 
   return (
     <div className="app-shell">
-      {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Navigation principale">
         <a
           href="#synthese"
@@ -213,10 +213,10 @@ export function App() {
           }}
         >
           <svg width="24" height="24" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-            <path d="M22 28H106L92 48H44V60H84L72 78H44V104H22V28Z" fill="#E8C082" />
+            <path d="M64 18L108 106H88L78 84H50L40 106H20L64 18ZM64 49L56 68H72L64 49Z" fill="#E8C082" />
           </svg>
-          <span className="brand-wordmark">finary</span>
-          <span className="brand-badge">Local</span>
+          <span className="brand-wordmark">aureo</span>
+          <span className="brand-badge">Perso</span>
         </a>
 
         <nav>
@@ -239,33 +239,28 @@ export function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <button
-            type="button"
-            className="nav-item-btn"
-            onClick={() => setSettingsOpen(true)}
-          >
+          <button type="button" className="nav-item-btn" onClick={() => setSettingsOpen(true)}>
             <Settings size={18} />
             <span>Réglages & Tailscale</span>
           </button>
 
           <button type="button" className="user-chip" onClick={() => setSettingsOpen(true)}>
-            <span className="avatar-circle">{initials || 'FL'}</span>
+            <span className="avatar-circle">{initials || 'AU'}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>{userName}</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Self-hosted · MAJ {lastSyncTime}</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Self-hosted · {lastSyncTime}</div>
             </div>
           </button>
         </div>
       </aside>
 
-      {/* Main Column */}
       <div className="main-area">
         <header className="topbar">
           <div className="mobile-only-brand">
             <svg width="20" height="20" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-              <path d="M22 28H106L92 48H44V60H84L72 78H44V104H22V28Z" fill="#E8C082" />
+              <path d="M64 18L108 106H88L78 84H50L40 106H20L64 18ZM64 49L56 68H72L64 49Z" fill="#E8C082" />
             </svg>
-            <span>finary</span>
+            <span>aureo</span>
           </div>
 
           <div className="search-box dropdown-anchor">
@@ -274,7 +269,7 @@ export function App() {
               type="search"
               className="search-input"
               aria-label="Rechercher un actif ou compte"
-              placeholder="Rechercher (CW8, Bitcoin, PEA...)"
+              placeholder="Rechercher (IBKR, Trade Republic, Revolut...)"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -339,11 +334,12 @@ export function App() {
               className="btn-gold"
               onClick={() => {
                 setWealthInitialCat(null);
+                setWealthInitialInstitution('');
                 setWealthModalOpen(true);
               }}
             >
               <Plus size={15} />
-              <span>Compléter mon patrimoine</span>
+              <span>Ajouter un compte</span>
             </button>
           </div>
         </header>
@@ -364,6 +360,11 @@ export function App() {
                   onChangeCategory={setCategoryFilter}
                   hideBalances={hideBalances}
                   onNavigate={(t) => setTab(t)}
+                  onQuickAdd={(cat, inst) => {
+                    setWealthInitialCat(cat);
+                    setWealthInitialInstitution(inst || '');
+                    setWealthModalOpen(true);
+                  }}
                 />
               )}
               {tab === 'patrimoine' && (
@@ -373,6 +374,7 @@ export function App() {
                   hideBalances={hideBalances}
                   onAddCategory={(cat) => {
                     setWealthInitialCat(cat);
+                    setWealthInitialInstitution('');
                     setWealthModalOpen(true);
                   }}
                   onRefreshData={loadAll}
@@ -388,7 +390,6 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Navigation mobile">
         {navItems.map((item) => (
           <button
@@ -404,13 +405,13 @@ export function App() {
         ))}
       </nav>
 
-      {/* Modals */}
       <CompleteWealthModal
         open={wealthModalOpen}
         onClose={() => setWealthModalOpen(false)}
         accounts={dashboard?.accounts || []}
         onSaved={loadAll}
         initialCategory={wealthInitialCat}
+        initialInstitution={wealthInitialInstitution}
       />
 
       {dashboard && (

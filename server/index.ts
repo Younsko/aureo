@@ -12,14 +12,14 @@ import {
   persistDatabase,
   queryAll,
   queryOne,
-  seedDemoData,
 } from './db.ts';
 import {
+  fetchFxRatesToEur,
   recalculateAccountBalancesAndSnapshot,
   refreshAllMarketData,
   searchMarketInstruments,
 } from './marketData.ts';
-import { parseBankCsv } from './csvImport.ts';
+import { parseBankCsv, parseBrokerPositionsCsv } from './csvImport.ts';
 import type {
   Account,
   AppSettings,
@@ -50,9 +50,9 @@ export const CASHFLOW_CATEGORY_COLORS: Record<string, string> = {
   Revenus: '#4A7C66',
   Virements: '#2E6F73',
   Dividendes: '#4F6791',
-  'Remboursements': '#5B8A72',
+  Remboursements: '#5B8A72',
   'Besoins essentiels': '#7E349D',
-  'Investissements': '#D4A55D',
+  Investissements: '#D4A55D',
   'Loisirs et Divertissements': '#53478D',
   'Auto et Transports': '#8F6A32',
   'Alimentation et Boissons': '#C79B68',
@@ -128,8 +128,7 @@ function detectNetworkEndpoints(port: number) {
   for (const [name, addrs] of Object.entries(interfaces)) {
     for (const addr of addrs ?? []) {
       if (addr.family !== 'IPv4' || addr.internal) continue;
-      if (addr.address.startsWith('169.254.')) continue; // Skip link-local APIPA
-      // Tailscale CGNAT range 100.64.0.0/10
+      if (addr.address.startsWith('169.254.')) continue;
       const parts = addr.address.split('.').map(Number);
       const isCgnat = parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
       if (isCgnat || (name.toLowerCase().includes('tailscale') && isCgnat)) {
@@ -173,7 +172,6 @@ export async function createApp(): Promise<Express> {
 
   const sessionTokens = new Set<string>();
 
-  // Optional PIN protection middleware (active only when user sets a PIN)
   app.use('/api', (req, res, next) => {
     const pinHash = getSetting('pin_hash', '');
     if (!pinHash) return next();
@@ -181,7 +179,7 @@ export async function createApp(): Promise<Express> {
     const openPaths = ['/health', '/auth/status', '/auth/verify'];
     if (openPaths.includes(req.path)) return next();
 
-    const token = req.header('x-finary-token');
+    const token = req.header('x-aureo-token');
     if (token && sessionTokens.has(token)) return next();
 
     res.status(401).json({ error: 'PIN_REQUIRED' });
@@ -220,7 +218,6 @@ export async function createApp(): Promise<Express> {
     res.json({ ...info, requestHost: req.get('host') || `localhost:${port}` });
   });
 
-  // Dashboard Summary
   app.get('/api/dashboard', (req, res) => {
     const range = String(req.query.range || '1M').toUpperCase();
     const categoryFilter = String(req.query.category || 'all');
@@ -268,7 +265,6 @@ export async function createApp(): Promise<Express> {
     const totalGain = totalCurrentAssets - totalInvested;
     const totalGainPct = totalInvested > 0 ? (totalGain / totalInvested) * 100 : 0;
 
-    // Allocation donut
     const byCat = new Map<AssetCategory, number>();
     for (const acc of accounts) {
       if (acc.is_liability) continue;
@@ -287,7 +283,6 @@ export async function createApp(): Promise<Express> {
         color: CATEGORY_LABELS[cat]?.color ?? '#94A3B8',
       }));
 
-    // Snapshots slice by range
     const allSnapshots = queryAll<PortfolioSnapshot>('SELECT * FROM snapshots ORDER BY date ASC');
     let snapshots = allSnapshots;
     const today = new Date();
@@ -313,7 +308,6 @@ export async function createApp(): Promise<Express> {
     const periodDeltaPct =
       firstSnap && firstSnap.gross_worth > 0 ? (periodDelta / firstSnap.gross_worth) * 100 : 0;
 
-    // Top assets sorted by value or gain
     const topAssets = assets
       .filter((a) => a.category !== 'loan' && a.category !== 'checking')
       .map((a, idx) => {
@@ -348,10 +342,8 @@ export async function createApp(): Promise<Express> {
     });
   });
 
-  // Accounts CRUD
   app.get('/api/accounts', (_req, res) => {
-    const accounts = queryAll<Account>('SELECT * FROM accounts ORDER BY is_liability ASC, balance DESC');
-    res.json(accounts);
+    res.json(queryAll<Account>('SELECT * FROM accounts ORDER BY is_liability ASC, balance DESC'));
   });
 
   app.post('/api/accounts', (req, res) => {
@@ -376,8 +368,7 @@ export async function createApp(): Promise<Express> {
       ]
     );
     recalculateAccountBalancesAndSnapshot();
-    const created = queryOne<Account>('SELECT * FROM accounts WHERE id = ?', [result.lastInsertRowId]);
-    res.status(201).json(created);
+    res.status(201).json(queryOne<Account>('SELECT * FROM accounts WHERE id = ?', [result.lastInsertRowId]));
   });
 
   app.patch('/api/accounts/:id', (req, res) => {
@@ -413,7 +404,6 @@ export async function createApp(): Promise<Express> {
     res.json({ ok: true });
   });
 
-  // Assets CRUD
   app.get('/api/assets', (_req, res) => {
     const rows = queryAll<Asset & { sparkline_json: string; account_name: string }>(
       `SELECT a.*, acc.name as account_name
@@ -481,6 +471,60 @@ export async function createApp(): Promise<Express> {
     );
   });
 
+  // Import Broker Open Positions CSV (IBKR Activity Statement, Trade Republic, Degiro, generic)
+  app.post('/api/assets/import-positions', async (req, res) => {
+    const { account_id, category, csv } = req.body as {
+      account_id?: number;
+      category?: AssetCategory;
+      csv?: string;
+    };
+    if (!account_id || !csv) {
+      res.status(400).json({ error: 'Compte cible et CSV requis' });
+      return;
+    }
+
+    const acc = queryOne<Account>('SELECT * FROM accounts WHERE id = ?', [Number(account_id)]);
+    if (!acc) {
+      res.status(404).json({ error: 'Compte introuvable' });
+      return;
+    }
+
+    const parsed = parseBrokerPositionsCsv(csv);
+    const targetCategory = category || acc.category;
+    let inserted = 0;
+
+    for (const pos of parsed) {
+      execute(
+        `INSERT INTO assets (
+          account_id, name, ticker, isin, coingecko_id, category, quantity, buy_price,
+          current_price, currency, price_eur, previous_close_eur, sparkline_json, last_refreshed_at
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          acc.id,
+          pos.name,
+          pos.ticker || null,
+          pos.isin,
+          targetCategory,
+          pos.quantity,
+          pos.buy_price,
+          pos.current_price,
+          pos.currency,
+          pos.current_price,
+          pos.current_price,
+          JSON.stringify([pos.buy_price || pos.current_price, pos.current_price]),
+          new Date().toISOString(),
+        ]
+      );
+      inserted++;
+    }
+
+    if (inserted > 0) {
+      await refreshAllMarketData('Import positions courtier');
+    }
+
+    res.json({ parsed: parsed.length, inserted });
+  });
+
   app.patch('/api/assets/:id', (req, res) => {
     const id = Number(req.params.id);
     const existing = queryOne<Asset & { sparkline_json: string }>('SELECT * FROM assets WHERE id = ?', [id]);
@@ -514,13 +558,11 @@ export async function createApp(): Promise<Express> {
   });
 
   app.delete('/api/assets/:id', (req, res) => {
-    const id = Number(req.params.id);
-    execute('DELETE FROM assets WHERE id = ?', [id]);
+    execute('DELETE FROM assets WHERE id = ?', [Number(req.params.id)]);
     recalculateAccountBalancesAndSnapshot();
     res.json({ ok: true });
   });
 
-  // Market search & live refresh
   app.get('/api/market/search', async (req, res) => {
     const q = String(req.query.q || '');
     const results = await searchMarketInstruments(q);
@@ -533,11 +575,9 @@ export async function createApp(): Promise<Express> {
   });
 
   app.get('/api/sync-logs', (_req, res) => {
-    const logs = queryAll<SyncLog>('SELECT * FROM sync_logs ORDER BY id DESC LIMIT 30');
-    res.json(logs);
+    res.json(queryAll<SyncLog>('SELECT * FROM sync_logs ORDER BY id DESC LIMIT 30'));
   });
 
-  // Cashflow & Budget Sankey endpoint
   app.get('/api/cashflow', (req, res) => {
     const month = String(req.query.month || new Date().toISOString().slice(0, 7));
     const range = String(req.query.range || '1M').toUpperCase() as '1M' | '3M' | '1A' | 'YTD';
@@ -615,7 +655,6 @@ export async function createApp(): Promise<Express> {
         pct: totalOutflow > 0 ? Number(((data.amount / totalOutflow) * 100).toFixed(1)) : 0,
       }));
 
-    // Monthly trend series for the last 6 months
     const monthTotals = queryAll<{ ym: string; inflow: number; outflow: number }>(
       `SELECT substr(date, 1, 7) as ym,
               SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as inflow,
@@ -645,7 +684,6 @@ export async function createApp(): Promise<Express> {
     });
   });
 
-  // Transactions CRUD + CSV Import
   app.get('/api/transactions', (req, res) => {
     const month = String(req.query.month || '');
     const range = String(req.query.range || '1M').toUpperCase();
@@ -752,13 +790,16 @@ export async function createApp(): Promise<Express> {
     res.json({ ok: true });
   });
 
-  app.post('/api/transactions/import-csv', (req, res) => {
+  app.post('/api/transactions/import-csv', async (req, res) => {
     const { account_id, csv } = req.body as { account_id?: number; csv?: string };
     if (!account_id || !csv) {
       res.status(400).json({ error: 'Compte et contenu CSV requis' });
       return;
     }
     const parsed = parseBankCsv(csv);
+    const hasForeignCcy = parsed.some((p) => p.currency !== 'EUR');
+    const fxRates = hasForeignCcy ? await fetchFxRatesToEur() : { EUR: 1 };
+
     let inserted = 0;
     let skipped = 0;
 
@@ -771,17 +812,20 @@ export async function createApp(): Promise<Express> {
         skipped++;
         continue;
       }
+      const rate = fxRates[item.currency] ?? 1;
+      const eurAmount = Number((item.amount * rate).toFixed(2));
       execute(
-        `INSERT INTO transactions (account_id, date, label, merchant, amount, type, category, external_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (account_id, date, label, merchant, amount, type, category, note, external_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           Number(account_id),
           item.date,
           item.label,
           item.merchant,
-          item.amount,
+          eurAmount,
           item.type,
           item.category,
+          item.currency !== 'EUR' ? `Origine ${item.amount} ${item.currency}` : '',
           item.external_hash,
         ]
       );
@@ -790,14 +834,13 @@ export async function createApp(): Promise<Express> {
 
     execute(
       `INSERT INTO sync_logs (source, status, details, items_updated, duration_ms)
-       VALUES ('Import CSV Bancaire', 'ok', ?, ?, 15)`,
+       VALUES ('Import CSV', 'ok', ?, ?, 15)`,
       [`${inserted} transaction(s) importée(s), ${skipped} doublon(s) ignoré(s)`, inserted]
     );
 
     res.json({ parsed: parsed.length, inserted, skipped });
   });
 
-  // Recurring rules
   app.get('/api/recurring', (_req, res) => {
     res.json(
       queryAll<RecurringRule & { account_name: string }>(
@@ -842,7 +885,6 @@ export async function createApp(): Promise<Express> {
     res.json({ applied });
   });
 
-  // Categorization rules
   app.get('/api/rules', (_req, res) => {
     res.json(queryAll<CategorizationRule>('SELECT * FROM categorization_rules ORDER BY priority DESC'));
   });
@@ -865,7 +907,6 @@ export async function createApp(): Promise<Express> {
     res.json({ ok: true });
   });
 
-  // Analytics (Dividends, Fees, Currency)
   app.get('/api/analytics', (_req, res) => {
     const assets = queryAll<Asset>('SELECT * FROM assets WHERE category != ?', ['loan']);
     let annualDividends = 0;
@@ -921,7 +962,6 @@ export async function createApp(): Promise<Express> {
     });
   });
 
-  // Settings, Backup & Reset
   app.get('/api/settings', (_req, res) => {
     res.json(getAppSettings());
   });
@@ -952,16 +992,7 @@ export async function createApp(): Promise<Express> {
 
   app.post('/api/settings/reset-empty', (_req, res) => {
     const db = getDb();
-    db.run('DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts; DELETE FROM snapshots;');
-    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('demo_seeded', 'cleared')");
-    persistDatabase();
-    res.json({ ok: true });
-  });
-
-  app.post('/api/settings/restore-demo', (_req, res) => {
-    const db = getDb();
-    db.run('DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts; DELETE FROM snapshots; DELETE FROM categorization_rules;');
-    seedDemoData(db);
+    db.run('DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts; DELETE FROM snapshots; DELETE FROM sync_logs;');
     persistDatabase();
     res.json({ ok: true });
   });
@@ -976,11 +1007,10 @@ export async function createApp(): Promise<Express> {
       categorization_rules: queryAll('SELECT * FROM categorization_rules'),
       snapshots: queryAll('SELECT * FROM snapshots'),
     };
-    res.setHeader('Content-Disposition', `attachment; filename="finary-local-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.setHeader('Content-Disposition', `attachment; filename="aureo-backup-${new Date().toISOString().slice(0, 10)}.json"`);
     res.json(payload);
   });
 
-  // Serve built Vite frontend in production
   const distDir = path.resolve(process.cwd(), 'dist');
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
@@ -992,7 +1022,6 @@ export async function createApp(): Promise<Express> {
   return app;
 }
 
-// Start server only when executed directly
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 if (isMain) {
   const port = Number(process.env.PORT || 3000);
@@ -1001,7 +1030,7 @@ if (isMain) {
   createApp().then((app) => {
     app.listen(port, host, () => {
       const net = detectNetworkEndpoints(port);
-      console.log(`\n  Finary Local server running on:`);
+      console.log(`\n  Aureo server running on:`);
       console.log(`  - Local:     ${net.localUrl}`);
       for (const lan of net.lanUrls) console.log(`  - LAN:       ${lan}`);
       if (net.tailscaleUrl) console.log(`  - Tailscale: ${net.tailscaleUrl}`);
@@ -1009,7 +1038,6 @@ if (isMain) {
       console.log('');
     });
 
-    // Background auto-refresh loop
     setInterval(async () => {
       const minutes = Number(getSetting('auto_refresh_minutes', '15')) || 15;
       const last = getSetting('last_full_refresh', '');

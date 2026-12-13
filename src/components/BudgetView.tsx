@@ -127,10 +127,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
 
   const handleCreateTx = async (e: React.FormEvent) => {
     e.preventDefault();
+    let targetAccId = Number(txAccountId);
+    if (accounts.length === 0) {
+      const created = await apiFetch<Account>('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Compte Courant', institution: 'Perso', category: 'checking', balance: 0 }),
+      });
+      targetAccId = created.id;
+    }
     await apiFetch('/api/transactions', {
       method: 'POST',
       body: JSON.stringify({
-        account_id: Number(txAccountId),
+        account_id: targetAccId,
         date: txDate,
         label: txLabel,
         amount: Number(txAmount),
@@ -143,7 +151,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
       await apiFetch('/api/recurring', {
         method: 'POST',
         body: JSON.stringify({
-          account_id: Number(txAccountId),
+          account_id: targetAccId,
           label: txLabel,
           amount: Number(txAmount),
           type: txType,
@@ -174,11 +182,19 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
 
   const handleImportCsv = async (e: React.FormEvent) => {
     e.preventDefault();
+    let targetAccId = Number(csvAccountId);
+    if (accounts.length === 0) {
+      const created = await apiFetch<Account>('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Compte Import CSV', institution: 'Revolut / Banque', category: 'checking', balance: 0 }),
+      });
+      targetAccId = created.id;
+    }
     const res = await apiFetch<{ parsed: number; inserted: number; skipped: number }>(
       '/api/transactions/import-csv',
       {
         method: 'POST',
-        body: JSON.stringify({ account_id: Number(csvAccountId), csv: csvText }),
+        body: JSON.stringify({ account_id: targetAccId, csv: csvText }),
       }
     );
     setCsvResult(

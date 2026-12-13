@@ -13,6 +13,7 @@ import {
   Rocket,
   Search,
   TrendingUp,
+  Upload,
   X,
 } from 'lucide-react';
 import type { Account, AssetCategory } from '../../shared/types';
@@ -26,19 +27,31 @@ interface CompleteWealthModalProps {
   accounts: Account[];
   onSaved: () => void;
   initialCategory?: AssetCategory | null;
+  initialInstitution?: string;
 }
+
+const INSTITUTION_PRESETS: { name: string; defaultCat: AssetCategory; label: string; color: string }[] = [
+  { name: 'Interactive Brokers', defaultCat: 'cto', label: 'IBKR (CTO)', color: '#D92D20' },
+  { name: 'Trade Republic', defaultCat: 'cto', label: 'Trade Republic', color: '#E8C082' },
+  { name: 'Revolut', defaultCat: 'checking', label: 'Revolut', color: '#60A5FA' },
+  { name: 'BoursoBank', defaultCat: 'checking', label: 'BoursoBank', color: '#EC4899' },
+  { name: 'Fortuneo', defaultCat: 'pea', label: 'Fortuneo (PEA)', color: '#34D399' },
+  { name: 'Degiro', defaultCat: 'cto', label: 'Degiro', color: '#38BDF8' },
+  { name: 'Kraken / Binance', defaultCat: 'crypto', label: 'Kraken / Binance', color: '#FB923C' },
+  { name: 'Ledger', defaultCat: 'crypto', label: 'Ledger', color: '#A78BFA' },
+];
 
 const WEALTH_TILES: { category: AssetCategory; icon: React.ReactNode }[] = [
   { category: 'checking', icon: <CreditCard size={24} color="#E8C082" /> },
   { category: 'savings', icon: <PiggyBank size={24} color="#34D399" /> },
+  { category: 'cto', icon: <TrendingUp size={24} color="#818CF8" /> },
+  { category: 'pea', icon: <TrendingUp size={24} color="#E8C082" /> },
+  { category: 'crypto', icon: <Bitcoin size={24} color="#FB923C" /> },
+  { category: 'assurance_vie', icon: <Landmark size={24} color="#F472B6" /> },
   { category: 'real_estate', icon: <Building2 size={24} color="#A78BFA" /> },
   { category: 'loan', icon: <FileCheck2 size={24} color="#EF4444" /> },
-  { category: 'assurance_vie', icon: <Landmark size={24} color="#F472B6" /> },
-  { category: 'pea', icon: <TrendingUp size={24} color="#E8C082" /> },
-  { category: 'cto', icon: <TrendingUp size={24} color="#818CF8" /> },
-  { category: 'startup', icon: <Rocket size={24} color="#38BDF8" /> },
-  { category: 'crypto', icon: <Bitcoin size={24} color="#FB923C" /> },
   { category: 'metals', icon: <Coins size={24} color="#FBBF24" /> },
+  { category: 'startup', icon: <Rocket size={24} color="#38BDF8" /> },
   { category: 'other', icon: <MoreHorizontal size={24} color="#94A3B8" /> },
 ];
 
@@ -48,13 +61,14 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   accounts,
   onSaved,
   initialCategory = null,
+  initialInstitution = '',
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedCat, setSelectedCat] = useState<AssetCategory | null>(initialCategory);
-  const [mode, setMode] = useState<'asset' | 'account'>('asset');
+  const [entryMode, setEntryMode] = useState<'single' | 'import_positions'>('single');
   const [accountId, setAccountId] = useState<string>('');
   const [newAccountName, setNewAccountName] = useState('');
-  const [institution, setInstitution] = useState('');
+  const [institution, setInstitution] = useState(initialInstitution);
   const [assetName, setAssetName] = useState('');
   const [ticker, setTicker] = useState('');
   const [coingeckoId, setCoingeckoId] = useState('');
@@ -64,6 +78,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   const [currency, setCurrency] = useState('EUR');
   const [dividendYield, setDividendYield] = useState('0');
   const [feePct, setFeePct] = useState('0');
+  const [positionsCsv, setPositionsCsv] = useState('');
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<MarketSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -75,20 +90,19 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
     if (!dlg) return;
     if (open && !dlg.open) {
       setSelectedCat(initialCategory);
+      setInstitution(initialInstitution);
+      setEntryMode('single');
       setError('');
       dlg.showModal();
     } else if (!open && dlg.open) {
       dlg.close();
     }
-  }, [open, initialCategory]);
+  }, [open, initialCategory, initialInstitution]);
 
-  // Light dismiss fallback for browsers without closedby="any"
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
-    const handleCancel = () => {
-      onClose();
-    };
+    const handleCancel = () => onClose();
     let pressedOut = false;
     const isOut = (e: PointerEvent) => {
       const r = dlg.getBoundingClientRect();
@@ -113,13 +127,13 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   useEffect(() => {
     if (!selectedCat) return;
     const matching = accounts.filter((a) => a.category === selectedCat);
-    if (matching.length > 0) {
+    if (matching.length > 0 && !initialInstitution) {
       setAccountId(String(matching[0].id));
-      setMode('asset');
     } else {
       setAccountId('new');
-      setNewAccountName(CATEGORY_CONFIG[selectedCat].label);
-      setMode('asset');
+      setNewAccountName(
+        initialInstitution ? `${initialInstitution}` : CATEGORY_CONFIG[selectedCat].label
+      );
     }
     setAssetName('');
     setTicker('');
@@ -127,9 +141,10 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
     setQuantity('1');
     setBuyPrice('');
     setCurrentPrice('');
+    setPositionsCsv('');
     setSearchQ('');
     setSearchResults([]);
-  }, [selectedCat, accounts]);
+  }, [selectedCat, accounts, initialInstitution]);
 
   const runMarketSearch = async (query: string) => {
     setSearchQ(query);
@@ -157,6 +172,14 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
     setSearchQ('');
   };
 
+  const handlePositionsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setPositionsCsv(String(reader.result || ''));
+    reader.readAsText(file);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCat) return;
@@ -165,11 +188,11 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
 
     try {
       let targetAccountId = Number(accountId);
-      if (accountId === 'new' || mode === 'account') {
+      if (accountId === 'new') {
         const createdAcc = await apiFetch<Account>('/api/accounts', {
           method: 'POST',
           body: JSON.stringify({
-            name: newAccountName.trim() || CATEGORY_CONFIG[selectedCat].label,
+            name: newAccountName.trim() || institution.trim() || CATEGORY_CONFIG[selectedCat].label,
             institution: institution.trim(),
             category: selectedCat,
             currency,
@@ -180,12 +203,29 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
         targetAccountId = createdAcc.id;
       }
 
-      if (mode === 'asset') {
+      if (entryMode === 'import_positions') {
+        if (!positionsCsv.trim()) {
+          throw new Error('Collez ou importez un fichier CSV de positions.');
+        }
+        await apiFetch('/api/assets/import-positions', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_id: targetAccountId,
+            category: selectedCat,
+            csv: positionsCsv,
+          }),
+        });
+      } else {
+        const fallbackLabel =
+          selectedCat === 'checking' || selectedCat === 'savings'
+            ? `Solde ${newAccountName.trim() || institution.trim() || CATEGORY_CONFIG[selectedCat].label}`
+            : newAccountName.trim() || CATEGORY_CONFIG[selectedCat].label;
+
         await apiFetch('/api/assets', {
           method: 'POST',
           body: JSON.stringify({
             account_id: targetAccountId,
-            name: assetName.trim() || newAccountName.trim() || CATEGORY_CONFIG[selectedCat].label,
+            name: assetName.trim() || fallbackLabel,
             ticker: ticker.trim() || null,
             coingecko_id: coingeckoId.trim() || null,
             category: selectedCat,
@@ -210,13 +250,10 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   };
 
   const supportsLiveTicker = selectedCat && ['pea', 'cto', 'crypto', 'metals', 'assurance_vie'].includes(selectedCat);
+  const isCashAccount = selectedCat === 'checking' || selectedCat === 'savings';
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="finary-dialog"
-      aria-labelledby="complete-wealth-title"
-    >
+    <dialog ref={dialogRef} className="finary-dialog" aria-labelledby="complete-wealth-title">
       <div className="dialog-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {selectedCat && (
@@ -230,7 +267,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
             </button>
           )}
           <h1 id="complete-wealth-title" style={{ fontSize: '1.15rem', fontWeight: 700 }}>
-            {selectedCat ? CATEGORY_CONFIG[selectedCat].label : 'Compléter mon patrimoine'}
+            {selectedCat ? CATEGORY_CONFIG[selectedCat].label : 'Ajouter un compte ou actif'}
           </h1>
         </div>
         <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}>
@@ -240,54 +277,107 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
 
       <div className="dialog-body">
         {!selectedCat ? (
-          <div className="wealth-grid">
-            {WEALTH_TILES.map((tile) => {
-              const cfg = CATEGORY_CONFIG[tile.category];
-              return (
-                <button
-                  key={tile.category}
-                  type="button"
-                  className="wealth-tile"
-                  onClick={() => setSelectedCat(tile.category)}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        fontWeight: 600,
-                        fontSize: '0.96rem',
-                        marginBottom: 4,
-                      }}
-                    >
-                      <span>{cfg.label}</span>
-                      <ArrowRight size={15} color="var(--text-secondary)" />
-                    </div>
-                    <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                      {cfg.subtitle}
-                    </p>
-                  </div>
-                  <div
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: 12,
-                      background: 'rgba(255,255,255,0.04)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--gold)', marginBottom: 8 }}>
+                Accès rapide Courtiers & Banques populaires
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {INSTITUTION_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    className="select-pill"
+                    style={{ borderColor: `${preset.color}44`, padding: '7px 13px' }}
+                    onClick={() => {
+                      setInstitution(preset.name);
+                      setSelectedCat(preset.defaultCat);
                     }}
                   >
-                    {tile.icon}
-                  </div>
-                </button>
-              );
-            })}
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: preset.color,
+                      }}
+                    />
+                    <span style={{ fontWeight: 600 }}>{preset.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="wealth-grid">
+              {WEALTH_TILES.map((tile) => {
+                const cfg = CATEGORY_CONFIG[tile.category];
+                return (
+                  <button
+                    key={tile.category}
+                    type="button"
+                    className="wealth-tile"
+                    onClick={() => setSelectedCat(tile.category)}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontWeight: 600,
+                          fontSize: '0.96rem',
+                          marginBottom: 4,
+                        }}
+                      >
+                        <span>{cfg.label}</span>
+                        <ArrowRight size={15} color="var(--text-secondary)" />
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                        {cfg.subtitle}
+                      </p>
+                    </div>
+                    <div
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 12,
+                        background: 'rgba(255,255,255,0.04)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {tile.icon}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {supportsLiveTicker && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div className="pill-group">
+                  <button
+                    type="button"
+                    className={`pill-btn ${entryMode === 'single' ? 'active' : ''}`}
+                    onClick={() => setEntryMode('single')}
+                  >
+                    Ajout unitaire (Live)
+                  </button>
+                  <button
+                    type="button"
+                    className={`pill-btn ${entryMode === 'import_positions' ? 'active' : ''}`}
+                    onClick={() => setEntryMode('import_positions')}
+                  >
+                    Import CSV Courtier (IBKR / TR)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {entryMode === 'single' && supportsLiveTicker && (
               <div
                 style={{
                   background: '#18181E',
@@ -312,7 +402,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                     type="search"
                     value={searchQ}
                     onChange={(e) => runMarketSearch(e.target.value)}
-                    placeholder="Ex: CW8.PA, Apple, Bitcoin, Solana, S&P 500, Gold..."
+                    placeholder="Ex: CW8.PA, VWCE.DE, AAPL, NVDA, Bitcoin, Solana..."
                     style={{
                       width: '100%',
                       padding: '9px 12px 9px 36px',
@@ -372,114 +462,153 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                       required
                       value={newAccountName}
                       onChange={(e) => setNewAccountName(e.target.value)}
-                      placeholder="Ex: PEA BoursoBank"
+                      placeholder="Ex: IBKR CTO, Trade Republic, Revolut EUR..."
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="new-acc-inst">Établissement</label>
+                    <label htmlFor="new-acc-inst">Établissement / Courtier</label>
                     <input
                       id="new-acc-inst"
                       value={institution}
                       onChange={(e) => setInstitution(e.target.value)}
-                      placeholder="Ex: Fortuneo, Kraken, Ledger..."
+                      placeholder="Interactive Brokers, Trade Republic, Revolut..."
                     />
                   </div>
                 </>
               )}
 
-              <div className="field">
-                <label htmlFor="asset-name">Nom de l’actif / position</label>
-                <input
-                  id="asset-name"
-                  required
-                  autoFocus
-                  value={assetName}
-                  onChange={(e) => setAssetName(e.target.value)}
-                  placeholder={selectedCat === 'loan' ? 'Ex: Prêt Résidence Principale' : 'Ex: Amundi MSCI World'}
-                />
-              </div>
-
-              {supportsLiveTicker && (
+              {entryMode === 'import_positions' ? (
                 <>
                   <div className="field">
-                    <label htmlFor="asset-ticker">Ticker Yahoo (optionnel)</label>
-                    <input
-                      id="asset-ticker"
-                      value={ticker}
-                      onChange={(e) => setTicker(e.target.value)}
-                      placeholder="CW8.PA, AAPL, NVDA, GOLD.PA..."
-                    />
+                    <label htmlFor="pos-file">Fichier CSV (IBKR Activity Statement ou Courtier)</label>
+                    <input id="pos-file" type="file" accept=".csv,.txt" onChange={handlePositionsFile} />
                   </div>
-                  <div className="field">
-                    <label htmlFor="asset-cg">ID CoinGecko (crypto)</label>
-                    <input
-                      id="asset-cg"
-                      value={coingeckoId}
-                      onChange={(e) => setCoingeckoId(e.target.value)}
-                      placeholder="bitcoin, ethereum, solana..."
+                  <div className="field full">
+                    <label htmlFor="pos-csv">
+                      Collez vos positions (IBKR <code>Open Positions</code> ou <code>Ticker;Nom;Quantité;PRU;Devise</code>)
+                    </label>
+                    <textarea
+                      id="pos-csv"
+                      rows={5}
+                      required
+                      value={positionsCsv}
+                      onChange={(e) => setPositionsCsv(e.target.value)}
+                      placeholder={'Ticker;Nom;Quantité;PRU;Devise\nAAPL;Apple;12;185;USD\nCW8.PA;Amundi MSCI World;25;490;EUR'}
                     />
                   </div>
                 </>
-              )}
-
-              <div className="field">
-                <label htmlFor="asset-qty">Quantité / Parts</label>
-                <input
-                  id="asset-qty"
-                  type="number"
-                  step="any"
-                  required
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="asset-buy">PRU / Montant initial (€)</label>
-                <input
-                  id="asset-buy"
-                  type="number"
-                  step="any"
-                  value={buyPrice}
-                  onChange={(e) => setBuyPrice(e.target.value)}
-                  placeholder="Prix d'achat unitaire"
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="asset-curr">Valeur actuelle unitaire (si manuel)</label>
-                <input
-                  id="asset-curr"
-                  type="number"
-                  step="any"
-                  value={currentPrice}
-                  onChange={(e) => setCurrentPrice(e.target.value)}
-                  placeholder="Auto si ticker/crypto live"
-                />
-              </div>
-
-              {supportsLiveTicker && (
+              ) : (
                 <>
                   <div className="field">
-                    <label htmlFor="asset-div">Rendement dividende (% / an)</label>
+                    <label htmlFor="asset-name">
+                      {isCashAccount ? 'Libellé du solde' : 'Nom de l’actif / position'}
+                    </label>
                     <input
-                      id="asset-div"
-                      type="number"
-                      step="0.01"
-                      value={dividendYield}
-                      onChange={(e) => setDividendYield(e.target.value)}
+                      id="asset-name"
+                      required={!isCashAccount}
+                      autoFocus
+                      value={assetName}
+                      onChange={(e) => setAssetName(e.target.value)}
+                      placeholder={
+                        isCashAccount
+                          ? 'Ex: Solde principal EUR'
+                          : selectedCat === 'loan'
+                            ? 'Ex: Prêt Immobilier'
+                            : 'Ex: Amundi MSCI World / Apple / Bitcoin'
+                      }
                     />
                   </div>
+
+                  {supportsLiveTicker && (
+                    <>
+                      <div className="field">
+                        <label htmlFor="asset-ticker">Ticker Yahoo (optionnel)</label>
+                        <input
+                          id="asset-ticker"
+                          value={ticker}
+                          onChange={(e) => setTicker(e.target.value)}
+                          placeholder="CW8.PA, VWCE.DE, AAPL, NVDA..."
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="asset-cg">ID CoinGecko (crypto)</label>
+                        <input
+                          id="asset-cg"
+                          value={coingeckoId}
+                          onChange={(e) => setCoingeckoId(e.target.value)}
+                          placeholder="bitcoin, ethereum, solana..."
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {!isCashAccount && (
+                    <div className="field">
+                      <label htmlFor="asset-qty">Quantité / Parts</label>
+                      <input
+                        id="asset-qty"
+                        type="number"
+                        step="any"
+                        required
+                        value={quantity}
+                        onChange={(e) => setQuantity(e.target.value)}
+                      />
+                    </div>
+                  )}
+
                   <div className="field">
-                    <label htmlFor="asset-fee">Frais annuels (% / an)</label>
+                    <label htmlFor="asset-buy">
+                      {isCashAccount ? 'Solde actuel (€)' : 'PRU / Prix d’achat unitaire'}
+                    </label>
                     <input
-                      id="asset-fee"
+                      id="asset-buy"
                       type="number"
-                      step="0.01"
-                      value={feePct}
-                      onChange={(e) => setFeePct(e.target.value)}
+                      step="any"
+                      required={isCashAccount}
+                      value={buyPrice}
+                      onChange={(e) => setBuyPrice(e.target.value)}
+                      placeholder={isCashAccount ? 'Ex: 3450.00' : 'Prix unitaire'}
                     />
                   </div>
+
+                  {!isCashAccount && (
+                    <div className="field">
+                      <label htmlFor="asset-curr">Cours actuel (si manuel)</label>
+                      <input
+                        id="asset-curr"
+                        type="number"
+                        step="any"
+                        value={currentPrice}
+                        onChange={(e) => setCurrentPrice(e.target.value)}
+                        placeholder="Auto si ticker/crypto live"
+                      />
+                    </div>
+                  )}
+
+                  {supportsLiveTicker && (
+                    <>
+                      <div className="field">
+                        <label htmlFor="asset-div">Rendement dividende (% / an)</label>
+                        <input
+                          id="asset-div"
+                          type="number"
+                          step="0.01"
+                          value={dividendYield}
+                          onChange={(e) => setDividendYield(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="asset-fee">Frais annuels (% / an)</label>
+                        <input
+                          id="asset-fee"
+                          type="number"
+                          step="0.01"
+                          value={feePct}
+                          onChange={(e) => setFeePct(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -493,7 +622,12 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                 Annuler
               </button>
               <button type="submit" className="btn-gold" disabled={submitting}>
-                {submitting ? 'Enregistrement...' : 'Ajouter au patrimoine'}
+                {entryMode === 'import_positions' ? <Upload size={15} /> : null}
+                {submitting
+                  ? 'Synchronisation...'
+                  : entryMode === 'import_positions'
+                    ? 'Importer & Actualiser Live'
+                    : 'Enregistrer'}
               </button>
             </div>
           </form>
