@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Calculator, Flame, Scale } from 'lucide-react';
+import { Building2, Calculator, ExternalLink, Flame, Globe2, Scale } from 'lucide-react';
+import type { CountryTaxProfile, TaxCountryCode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
 
@@ -7,10 +8,23 @@ interface AnalyticsMini {
   cashflowStats: { avgMonthlySavings: number; avgMonthlyOutflow: number };
 }
 
-export const OutilsView: React.FC<{ initialCapital: number; hideBalances: boolean }> = ({
-  initialCapital,
-  hideBalances,
-}) => {
+interface ExpatSimResult {
+  from: CountryTaxProfile;
+  to: CountryTaxProfile;
+  gainTaxFrom: number;
+  gainTaxTo: number;
+  divTaxFrom: number;
+  divTaxTo: number;
+  taxSavedOnGain: number;
+  annualDivTaxSaved: number;
+  taxSaved: number;
+}
+
+export const OutilsView: React.FC<{
+  initialCapital: number;
+  hideBalances: boolean;
+  defaultCountry?: TaxCountryCode;
+}> = ({ initialCapital, hideBalances, defaultCountry = 'FR' }) => {
   const [subTab, setSubTab] = useState<'trajectory' | 'pea_cto' | 'loan'>('trajectory');
   const [capital, setCapital] = useState<number>(Math.round(initialCapital || 0));
   const [monthlyDca, setMonthlyDca] = useState<number>(800);
@@ -26,9 +40,30 @@ export const OutilsView: React.FC<{ initialCapital: number; hideBalances: boolea
   const [loanYears, setLoanYears] = useState<number>(20);
   const [monthlyIncome, setMonthlyIncome] = useState<number>(3500);
 
+  // Multi-country Tax & Expatriation state
+  const [countries, setCountries] = useState<CountryTaxProfile[]>([]);
+  const [fromCountry, setFromCountry] = useState<TaxCountryCode>(defaultCountry);
+  const [toCountry, setToCountry] = useState<TaxCountryCode>(defaultCountry === 'AE' ? 'CH' : 'AE');
+  const [simGain, setSimGain] = useState<number>(50000);
+  const [simDivs, setSimDivs] = useState<number>(2000);
+  const [expatResult, setExpatResult] = useState<ExpatSimResult | null>(null);
+
   useEffect(() => {
     setCapital(Math.round(initialCapital || 0));
   }, [initialCapital]);
+
+  useEffect(() => {
+    apiFetch<CountryTaxProfile[]>('/api/tax/countries').then(setCountries).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (subTab !== 'pea_cto') return;
+    apiFetch<ExpatSimResult>(
+      `/api/tax/simulate?from=${fromCountry}&to=${toCountry}&gain=${simGain}&dividends=${simDivs}`
+    )
+      .then(setExpatResult)
+      .catch(() => {});
+  }, [subTab, fromCountry, toCountry, simGain, simDivs]);
 
   useEffect(() => {
     apiFetch<AnalyticsMini>('/api/analytics')
@@ -134,7 +169,7 @@ export const OutilsView: React.FC<{ initialCapital: number; hideBalances: boolea
             Trajectoire & FIRE
           </button>
           <button type="button" className={`pill-btn ${subTab === 'pea_cto' ? 'active' : ''}`} onClick={() => setSubTab('pea_cto')}>
-            Fiscalité PEA vs CTO
+            Fiscalité Multi-Pays
           </button>
           <button type="button" className={`pill-btn ${subTab === 'loan' ? 'active' : ''}`} onClick={() => setSubTab('loan')}>
             Emprunt & HCSF 35%
@@ -262,37 +297,152 @@ export const OutilsView: React.FC<{ initialCapital: number; hideBalances: boolea
       )}
 
       {subTab === 'pea_cto' && (
-        <section className="card">
-          <div className="card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Scale size={18} color="var(--gold)" />
-              <h2 className="card-title">Comparatif Fiscal à la sortie sur {years} ans (PEA 17,2 % vs CTO 30 %)</h2>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-            <div style={{ background: '#18181D', padding: 18, borderRadius: 14, border: '1px solid rgba(232,192,130,0.35)' }}>
-              <div style={{ fontSize: '0.82rem', color: 'var(--gold)', fontWeight: 600 }}>PEA (après 5 ans · 17,2 %)</div>
-              <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
-                {formatEur(peaVsCto.peaNet, hideBalances)}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Globe2 size={18} color="var(--gold)" />
+                <h2 className="card-title">Comparateur Fiscal Multi-Pays & Expatriation (10 pays)</h2>
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après prélèvements sociaux</div>
             </div>
-            <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>CTO / IBKR / TR (PFU 30 %)</div>
-              <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
-                {formatEur(peaVsCto.ctoNet, hideBalances)}
+
+            <div className="form-grid" style={{ marginBottom: 16 }}>
+              <div className="field">
+                <label htmlFor="tax-from">Pays de résidence actuel</label>
+                <select id="tax-from" value={fromCountry} onChange={(e) => setFromCountry(e.target.value as TaxCountryCode)}>
+                  {countries.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {c.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après Flat Tax</div>
-            </div>
-            <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
-              <div style={{ fontSize: '0.82rem', color: 'var(--green)', fontWeight: 600 }}>Économie fiscale PEA</div>
-              <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
-                +{formatEur(peaVsCto.taxSaved, hideBalances)}
+              <div className="field">
+                <label htmlFor="tax-to">Pays comparé (Expatriation / Cible)</label>
+                <select id="tax-to" value={toCountry} onChange={(e) => setToCountry(e.target.value as TaxCountryCode)}>
+                  {countries.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {c.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Plafond versements PEA : 150 000 €</div>
+              <div className="field">
+                <label htmlFor="tax-gain">Plus-value latente simulée (€)</label>
+                <input id="tax-gain" type="number" value={simGain} onChange={(e) => setSimGain(Number(e.target.value) || 0)} />
+              </div>
+              <div className="field">
+                <label htmlFor="tax-div">Dividendes annuels simulés (€)</label>
+                <input id="tax-div" type="number" value={simDivs} onChange={(e) => setSimDivs(Number(e.target.value) || 0)} />
+              </div>
             </div>
-          </div>
-        </section>
+
+            {expatResult && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Impôt {expatResult.from.flag} {expatResult.from.name}
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6, color: 'var(--red)' }}>
+                    -{formatEur(expatResult.gainTaxFrom + expatResult.divTaxFrom, hideBalances)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                    PV {expatResult.from.capitalGainsTaxPct}% · Div {expatResult.from.dividendTaxPct}%
+                  </div>
+                </div>
+                <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Impôt {expatResult.to.flag} {expatResult.to.name}
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6 }}>
+                    -{formatEur(expatResult.gainTaxTo + expatResult.divTaxTo, hideBalances)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                    PV {expatResult.to.capitalGainsTaxPct}% · Div {expatResult.to.dividendTaxPct}%
+                  </div>
+                </div>
+                <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', padding: 14, borderRadius: 12 }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--green)', fontWeight: 600 }}>Différence fiscale nette</div>
+                  <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6, color: 'var(--green)' }}>
+                    {expatResult.taxSaved >= 0 ? '+' : ''}
+                    {formatEur(expatResult.taxSaved, hideBalances)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                    WHT US : {expatResult.from.usWhtTreatyPct}% → {expatResult.to.usWhtTreatyPct}%
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {expatResult && (
+            <div className="dashboard-grid">
+              {[expatResult.from, expatResult.to].map((country) => (
+                <section key={country.code} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="card-header" style={{ marginBottom: 0 }}>
+                    <h3 className="card-title">
+                      {country.flag} {country.name} ({country.defaultCurrency})
+                    </h3>
+                    <a
+                      href={country.officialSourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: '0.75rem', color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    >
+                      Source officielle <ExternalLink size={12} />
+                    </a>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{country.wealthTaxNote}</div>
+                  {country.wrappers.map((w) => (
+                    <div key={w.name} style={{ background: '#18181D', padding: 10, borderRadius: 10, fontSize: '0.8rem' }}>
+                      <div style={{ fontWeight: 600, color: 'var(--gold)' }}>{w.name}</div>
+                      <div style={{ marginTop: 2 }}>{w.taxSummary}</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>{w.capNote}</div>
+                    </div>
+                  ))}
+                  <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                    <strong>ETFs Irlande (ex: HIWS) :</strong> {country.irelandUcitsNote}
+                  </div>
+                  <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    <strong>Comptes étrangers :</strong> {country.foreignAccountNote}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Scale size={18} color="var(--gold)" />
+                <h2 className="card-title">Comparatif PEA (17,2 %) vs CTO (30 %) sur {years} ans</h2>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+              <div style={{ background: '#18181D', padding: 18, borderRadius: 14, border: '1px solid rgba(232,192,130,0.35)' }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--gold)', fontWeight: 600 }}>PEA (après 5 ans · 17,2 %)</div>
+                <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
+                  {formatEur(peaVsCto.peaNet, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après prélèvements sociaux</div>
+              </div>
+              <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>CTO / IBKR / TR (PFU 30 %)</div>
+                <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
+                  {formatEur(peaVsCto.ctoNet, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après Flat Tax</div>
+              </div>
+              <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--green)', fontWeight: 600 }}>Économie fiscale PEA</div>
+                <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
+                  +{formatEur(peaVsCto.taxSaved, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Plafond versements PEA : 150 000 €</div>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {subTab === 'loan' && (

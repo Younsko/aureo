@@ -6,6 +6,7 @@ import {
   Home,
   LineChart,
   Lock,
+  MoonStar,
   Plus,
   Receipt,
   RefreshCw,
@@ -15,16 +16,17 @@ import {
 } from 'lucide-react';
 import type { Asset, AssetCategory, DashboardSummary } from '../shared/types';
 import { apiFetch, setAuthToken } from './utils/api';
-import { formatEur } from './utils/format';
+import { formatEur, setDisplayCurrency } from './utils/format';
 import { SyntheseView } from './components/SyntheseView';
 import { BudgetView } from './components/BudgetView';
 import { PatrimoineView } from './components/PatrimoineView';
 import { AnalyseView } from './components/AnalyseView';
 import { OutilsView } from './components/OutilsView';
+import { IslamicView } from './components/IslamicView';
 import { CompleteWealthModal } from './components/CompleteWealthModal';
 import { SettingsModal } from './components/SettingsModal';
 
-type NavTab = 'synthese' | 'patrimoine' | 'budget' | 'analyse' | 'outils';
+type NavTab = 'synthese' | 'patrimoine' | 'budget' | 'analyse' | 'outils' | 'islamic';
 
 export function App() {
   const [tab, setTab] = useState<NavTab>('synthese');
@@ -40,6 +42,12 @@ export function App() {
   const [wealthModalOpen, setWealthModalOpen] = useState(false);
   const [wealthInitialCat, setWealthInitialCat] = useState<AssetCategory | null>(null);
   const [wealthInitialInstitution, setWealthInitialInstitution] = useState('');
+  const [wealthInitialAsset, setWealthInitialAsset] = useState<{
+    name: string;
+    ticker: string;
+    category: AssetCategory;
+    currency: string;
+  } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [pinLocked, setPinLocked] = useState(false);
@@ -61,6 +69,7 @@ export function App() {
       ]);
       setDashboard(dash);
       setAllAssets(assets);
+      setDisplayCurrency(dash.settings.currency, dash.settings.fx_rates?.[dash.settings.currency] ?? 1);
       setHideBalances(dash.settings.hide_balances);
       setPinLocked(false);
     } catch (err) {
@@ -184,6 +193,9 @@ export function App() {
     { id: 'analyse', label: 'Analyse', icon: <Compass size={18} /> },
     { id: 'budget', label: 'Budget', icon: <Receipt size={18} />, badge: 'LIVE' },
     { id: 'outils', label: 'Outils', icon: <Wrench size={18} /> },
+    ...(dashboard?.settings.islamic_mode
+      ? [{ id: 'islamic' as NavTab, label: 'Charia', icon: <MoonStar size={18} />, badge: 'HALAL' }]
+      : []),
   ];
 
   const userName = dashboard?.settings.user_name || 'Mon Profil';
@@ -383,8 +395,34 @@ export function App() {
                 />
               )}
               {tab === 'budget' && <BudgetView accounts={dashboard.accounts} hideBalances={hideBalances} />}
-              {tab === 'analyse' && <AnalyseView dashboard={dashboard} hideBalances={hideBalances} />}
-              {tab === 'outils' && <OutilsView initialCapital={dashboard.financialWorth} hideBalances={hideBalances} />}
+              {tab === 'analyse' && (
+                <AnalyseView
+                  dashboard={dashboard}
+                  hideBalances={hideBalances}
+                  islamicMode={dashboard.settings.islamic_mode}
+                />
+              )}
+              {tab === 'outils' && (
+                <OutilsView
+                  initialCapital={dashboard.financialWorth}
+                  hideBalances={hideBalances}
+                  defaultCountry={dashboard.settings.country}
+                />
+              )}
+              {tab === 'islamic' && (
+                <IslamicView
+                  settings={dashboard.settings}
+                  assets={allAssets}
+                  hideBalances={hideBalances}
+                  onSettingsUpdated={loadAll}
+                  onAddCatalogAsset={(item) => {
+                    setWealthInitialCat(item.category);
+                    setWealthInitialInstitution('Interactive Brokers');
+                    setWealthInitialAsset(item);
+                    setWealthModalOpen(true);
+                  }}
+                />
+              )}
             </>
           )}
         </main>
@@ -407,11 +445,15 @@ export function App() {
 
       <CompleteWealthModal
         open={wealthModalOpen}
-        onClose={() => setWealthModalOpen(false)}
+        onClose={() => {
+          setWealthModalOpen(false);
+          setWealthInitialAsset(null);
+        }}
         accounts={dashboard?.accounts || []}
         onSaved={loadAll}
         initialCategory={wealthInitialCat}
         initialInstitution={wealthInitialInstitution}
+        initialAsset={wealthInitialAsset}
       />
 
       {dashboard && (

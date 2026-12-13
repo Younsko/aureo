@@ -15,10 +15,20 @@ import {
 } from './db.ts';
 import {
   fetchFxRatesToEur,
+  fetchGoldSilverEurPerGram,
+  getDisplayFxRatesFromEur,
   recalculateAccountBalancesAndSnapshot,
   refreshAllMarketData,
   searchMarketInstruments,
 } from './marketData.ts';
+import {
+  HALAL_ETF_CATALOG,
+  SHARIAH_STANDARDS,
+  computePurificationReport,
+  computeZakatReport,
+  screenTicker,
+} from './islamicData.ts';
+import { TAX_COUNTRIES, simulateExpatriation } from './taxData.ts';
 import { parseBankStatement, parseBrokerPositionsCsv } from './csvImport.ts';
 import type {
   Account,
@@ -26,9 +36,13 @@ import type {
   Asset,
   AssetCategory,
   CategorizationRule,
+  DisplayCurrency,
   PortfolioSnapshot,
+  PurificationLog,
   RecurringRule,
+  ShariahStandard,
   SyncLog,
+  TaxCountryCode,
   Transaction,
 } from '../shared/types.ts';
 
@@ -70,11 +84,19 @@ function getSetting(key: string, fallback = ''): string {
 function getAppSettings(): AppSettings {
   return {
     user_name: getSetting('user_name', 'Mon Profil'),
-    currency: getSetting('currency', 'EUR'),
+    country: (getSetting('country', 'FR') as TaxCountryCode) || 'FR',
+    currency: (getSetting('currency', 'EUR') as DisplayCurrency) || 'EUR',
     auto_refresh_minutes: Number(getSetting('auto_refresh_minutes', '15')) || 15,
     last_full_refresh: getSetting('last_full_refresh', '') || null,
     has_pin: Boolean(getSetting('pin_hash', '')),
     hide_balances: getSetting('hide_balances', '0') === '1',
+    islamic_mode: getSetting('islamic_mode', '0') === '1',
+    shariah_standard: (getSetting('shariah_standard', 'AAOIFI') as ShariahStandard) || 'AAOIFI',
+    shariah_max_debt_pct: Number(getSetting('shariah_max_debt_pct', '30')) || 30,
+    shariah_max_cash_pct: Number(getSetting('shariah_max_cash_pct', '30')) || 30,
+    shariah_max_haram_rev_pct: Number(getSetting('shariah_max_haram_rev_pct', '5')) || 5,
+    zakat_nisab_basis: (getSetting('zakat_nisab_basis', 'gold') as 'gold' | 'silver') || 'gold',
+    zakat_equity_method: (getSetting('zakat_equity_method', 'net_assets_30') as 'market' | 'net_assets_30') || 'net_assets_30',
   };
 }
 
@@ -218,7 +240,7 @@ export async function createApp(): Promise<Express> {
     res.json({ ...info, requestHost: req.get('host') || `localhost:${port}` });
   });
 
-  app.get('/api/dashboard', (req, res) => {
+  app.get('/api/dashboard', async (req, res) => {
     const range = String(req.query.range || '1M').toUpperCase();
     const categoryFilter = String(req.query.category || 'all');
 
@@ -338,7 +360,10 @@ export async function createApp(): Promise<Express> {
       snapshots,
       topAssets,
       accounts,
-      settings: getAppSettings(),
+      settings: {
+        ...getAppSettings(),
+        fx_rates: await getDisplayFxRatesFromEur(),
+      },
     });
   });
 
@@ -1176,14 +1201,23 @@ export async function createApp(): Promise<Express> {
     res.json({ ok: true, accounts: body.accounts.length });
   });
 
-  app.get('/api/settings', (_req, res) => {
-    res.json(getAppSettings());
+  app.get('/api/settings', async (_req, res) => {
+    res.json({
+      ...getAppSettings(),
+      fx_rates: await getDisplayFxRatesFromEur(),
+    });
   });
 
   app.patch('/api/settings', (req, res) => {
     const body = req.body as Partial<AppSettings> & { new_pin?: string };
     if (body.user_name !== undefined) {
       execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('user_name', ?)", [body.user_name.trim() || 'Mon Profil']);
+    }
+    if (body.country !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('country', ?)", [body.country]);
+    }
+    if (body.currency !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('currency', ?)", [body.currency]);
     }
     if (body.auto_refresh_minutes !== undefined) {
       execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_refresh_minutes', ?)", [
@@ -1195,6 +1229,35 @@ export async function createApp(): Promise<Express> {
         body.hide_balances ? '1' : '0',
       ]);
     }
+    if (body.islamic_mode !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('islamic_mode', ?)", [
+        body.islamic_mode ? '1' : '0',
+      ]);
+    }
+    if (body.shariah_standard !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('shariah_standard', ?)", [body.shariah_standard]);
+    }
+    if (body.shariah_max_debt_pct !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('shariah_max_debt_pct', ?)", [
+        String(Number(body.shariah_max_debt_pct) || 30),
+      ]);
+    }
+    if (body.shariah_max_cash_pct !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('shariah_max_cash_pct', ?)", [
+        String(Number(body.shariah_max_cash_pct) || 30),
+      ]);
+    }
+    if (body.shariah_max_haram_rev_pct !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('shariah_max_haram_rev_pct', ?)", [
+        String(Number(body.shariah_max_haram_rev_pct) || 5),
+      ]);
+    }
+    if (body.zakat_nisab_basis !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('zakat_nisab_basis', ?)", [body.zakat_nisab_basis]);
+    }
+    if (body.zakat_equity_method !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('zakat_equity_method', ?)", [body.zakat_equity_method]);
+    }
     if (body.new_pin !== undefined) {
       const hash = body.new_pin.trim()
         ? crypto.createHash('sha256').update(body.new_pin.trim()).digest('hex')
@@ -1202,6 +1265,72 @@ export async function createApp(): Promise<Express> {
       execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('pin_hash', ?)", [hash]);
     }
     res.json(getAppSettings());
+  });
+
+  // Islamic Finance Endpoints
+  app.get('/api/islamic/catalog', (_req, res) => {
+    res.json({ catalog: HALAL_ETF_CATALOG, standards: SHARIAH_STANDARDS });
+  });
+
+  app.get('/api/islamic/screen', async (req, res) => {
+    const ticker = String(req.query.ticker || '').trim();
+    if (!ticker) {
+      res.status(400).json({ error: 'Ticker requis' });
+      return;
+    }
+    const s = getAppSettings();
+    const standard = (String(req.query.standard || s.shariah_standard) as ShariahStandard) || s.shariah_standard;
+    const maxDebt = req.query.maxDebt ? Number(req.query.maxDebt) : s.shariah_max_debt_pct;
+    const maxCash = req.query.maxCash ? Number(req.query.maxCash) : s.shariah_max_cash_pct;
+    const maxHaramRev = req.query.maxHaramRev ? Number(req.query.maxHaramRev) : s.shariah_max_haram_rev_pct;
+
+    const result = await screenTicker(ticker, standard, { maxDebt, maxCash, maxHaramRev });
+    res.json(result);
+  });
+
+  app.get('/api/islamic/zakat', async (_req, res) => {
+    const accounts = queryAll<Account>('SELECT * FROM accounts');
+    const assets = queryAll<Asset>('SELECT * FROM assets');
+    const settings = getAppSettings();
+    const metals = await fetchGoldSilverEurPerGram();
+    res.json(computeZakatReport(accounts, assets, settings, metals));
+  });
+
+  app.get('/api/islamic/purification', (_req, res) => {
+    const assets = queryAll<Asset>('SELECT * FROM assets');
+    const logs = queryAll<PurificationLog>('SELECT * FROM purification_logs ORDER BY date DESC, id DESC');
+    res.json(computePurificationReport(assets, logs));
+  });
+
+  app.post('/api/islamic/purification', (req, res) => {
+    const { date, asset_name, amount_eur, note } = req.body as Partial<PurificationLog>;
+    if (!date || !asset_name || amount_eur === undefined) {
+      res.status(400).json({ error: 'Date, actif et montant requis' });
+      return;
+    }
+    const result = execute(
+      'INSERT INTO purification_logs (date, asset_name, amount_eur, note) VALUES (?, ?, ?, ?)',
+      [date, asset_name.trim(), Number(amount_eur) || 0, (note || '').trim()]
+    );
+    res.status(201).json(queryOne('SELECT * FROM purification_logs WHERE id = ?', [result.lastInsertRowId]));
+  });
+
+  app.delete('/api/islamic/purification/:id', (req, res) => {
+    execute('DELETE FROM purification_logs WHERE id = ?', [Number(req.params.id)]);
+    res.json({ ok: true });
+  });
+
+  // Multi-Country Tax Endpoints
+  app.get('/api/tax/countries', (_req, res) => {
+    res.json(TAX_COUNTRIES);
+  });
+
+  app.get('/api/tax/simulate', (req, res) => {
+    const from = (String(req.query.from || 'FR').toUpperCase() as TaxCountryCode) || 'FR';
+    const to = (String(req.query.to || 'AE').toUpperCase() as TaxCountryCode) || 'AE';
+    const gain = Number(req.query.gain || 0);
+    const dividends = Number(req.query.dividends || 0);
+    res.json(simulateExpatriation(from, to, gain, dividends));
   });
 
   app.post('/api/settings/reset-empty', (_req, res) => {

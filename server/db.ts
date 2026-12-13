@@ -200,17 +200,40 @@ function createSchema(db: Database): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS purification_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL,
+      asset_name TEXT NOT NULL,
+      amount_eur REAL NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS shariah_cache (
+      ticker TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 
 function ensureDefaults(db: Database): void {
   const defaultSettings: [string, string][] = [
     ['user_name', 'Mon Profil'],
+    ['country', 'FR'],
     ['currency', 'EUR'],
     ['auto_refresh_minutes', '15'],
     ['last_full_refresh', ''],
     ['pin_hash', ''],
     ['hide_balances', '0'],
+    ['islamic_mode', '0'],
+    ['shariah_standard', 'AAOIFI'],
+    ['shariah_max_debt_pct', '30'],
+    ['shariah_max_cash_pct', '30'],
+    ['shariah_max_haram_rev_pct', '5'],
+    ['zakat_nisab_basis', 'gold'],
+    ['zakat_equity_method', 'net_assets_30'],
   ];
 
   for (const [k, v] of defaultSettings) {

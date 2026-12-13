@@ -1,13 +1,26 @@
-import type { AssetCategory } from '../../shared/types';
+import type { AssetCategory, DisplayCurrency } from '../../shared/types';
 
-export function formatEur(value: number, hide = false, decimals = 0): string {
-  if (hide) return '•••• €';
+let activeCurrency: DisplayCurrency = 'EUR';
+let activeRateFromEur = 1;
+
+export function setDisplayCurrency(currency: DisplayCurrency, rateFromEur = 1) {
+  activeCurrency = currency || 'EUR';
+  activeRateFromEur = rateFromEur > 0 ? rateFromEur : 1;
+}
+
+export function getDisplayCurrency(): DisplayCurrency {
+  return activeCurrency;
+}
+
+export function formatEur(valueEur: number, hide = false, decimals = 0): string {
+  if (hide) return `•••• ${activeCurrency}`;
+  const converted = valueEur * activeRateFromEur;
   return new Intl.NumberFormat('fr-FR', {
     style: 'currency',
-    currency: 'EUR',
+    currency: activeCurrency,
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).format(value);
+  }).format(converted);
 }
 
 export function formatSignedEur(value: number, hide = false, decimals = 0): string {

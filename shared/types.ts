@@ -148,11 +148,85 @@ export interface DashboardSummary {
   settings: AppSettings;
 }
 
+export type DisplayCurrency = 'EUR' | 'USD' | 'CHF' | 'GBP' | 'AED' | 'SAR' | 'CAD' | 'MAD';
+export type TaxCountryCode = 'FR' | 'BE' | 'CH' | 'UK' | 'AE' | 'SA' | 'CA' | 'US' | 'DE' | 'MA';
+export type ShariahStandard = 'AAOIFI' | 'MSCI' | 'FTSE' | 'DJIM' | 'CUSTOM';
+
+export interface HalalEtfCatalogItem {
+  ticker: string;
+  yahooTicker: string;
+  isin: string;
+  name: string;
+  issuer: string;
+  distribution: 'ACC' | 'DIST';
+  replication: 'Physique';
+  domicile: 'IE' | 'LU' | 'US' | 'FR';
+  usWhtPct: number;
+  terPct: number;
+  purificationEstPct: number;
+  currency: string;
+  wrappers: string[];
+  indexTracked: string;
+  standard: string;
+  notes: string;
+}
+
+export interface ShariahScreenResult {
+  ticker: string;
+  name: string;
+  status: 'compliant' | 'doubtful' | 'non_compliant' | 'unknown';
+  standard: ShariahStandard;
+  credibility: 'Vérifié Catalogue' | 'Live Fondamentaux' | 'À vérifier manuellement';
+  sector: string;
+  prohibitedSectorHit: boolean;
+  debtRatioPct: number | null;
+  cashRatioPct: number | null;
+  haramRevPct: number | null;
+  thresholds: { maxDebt: number; maxCash: number; maxHaramRev: number };
+  purificationEstPct: number;
+  updatedAt: string;
+  notes: string;
+}
+
+export interface PurificationLog {
+  id: number;
+  date: string;
+  asset_name: string;
+  amount_eur: number;
+  note: string;
+  created_at: string;
+}
+
+export interface CountryTaxProfile {
+  code: TaxCountryCode;
+  name: string;
+  flag: string;
+  defaultCurrency: DisplayCurrency;
+  capitalGainsTaxPct: number;
+  dividendTaxPct: number;
+  wealthTaxNote: string;
+  wrappers: { name: string; taxSummary: string; capNote: string }[];
+  usWhtTreatyPct: number;
+  irelandUcitsNote: string;
+  foreignAccountNote: string;
+  officialSourceUrl: string;
+  lastUpdated: string;
+}
+
 export interface AppSettings {
   user_name: string;
-  currency: string;
+  country: TaxCountryCode;
+  currency: DisplayCurrency;
+  fx_rates?: Record<string, number>;
   auto_refresh_minutes: number;
   last_full_refresh: string | null;
   has_pin: boolean;
   hide_balances: boolean;
+  islamic_mode: boolean;
+  shariah_standard: ShariahStandard;
+  shariah_max_debt_pct: number;
+  shariah_max_cash_pct: number;
+  shariah_max_haram_rev_pct: number;
+  zakat_nisab_basis: 'gold' | 'silver';
+  zakat_equity_method: 'market' | 'net_assets_30';
 }

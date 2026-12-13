@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, Upload, X } from 'lucide-react';
-import type { AppSettings, SyncLog } from '../../shared/types';
+import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 
 interface NetworkInfo {
@@ -31,6 +31,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [userName, setUserName] = useState(settings.user_name);
+  const [country, setCountry] = useState<TaxCountryCode>(settings.country);
+  const [currency, setCurrency] = useState<DisplayCurrency>(settings.currency);
+  const [islamicMode, setIslamicMode] = useState<boolean>(settings.islamic_mode);
+  const [shariahStandard, setShariahStandard] = useState<ShariahStandard>(settings.shariah_standard);
   const [autoMin, setAutoMin] = useState(String(settings.auto_refresh_minutes));
   const [newPin, setNewPin] = useState('');
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
@@ -44,6 +48,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!d) return;
     if (open && !d.open) {
       setUserName(settings.user_name);
+      setCountry(settings.country);
+      setCurrency(settings.currency);
+      setIslamicMode(settings.islamic_mode);
+      setShariahStandard(settings.shariah_standard);
       setAutoMin(String(settings.auto_refresh_minutes));
       setConfirmClear(false);
       d.showModal();
@@ -68,6 +76,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       method: 'PATCH',
       body: JSON.stringify({
         user_name: userName,
+        country,
+        currency,
+        islamic_mode: islamicMode,
+        shariah_standard: shariahStandard,
         auto_refresh_minutes: Number(autoMin) || 15,
         ...(newPin.trim() ? { new_pin: newPin.trim() } : {}),
       }),
@@ -171,6 +183,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <input id="set-user" value={userName} onChange={(e) => setUserName(e.target.value)} />
             </div>
             <div className="field">
+              <label htmlFor="set-country">Pays de résidence fiscale</label>
+              <select id="set-country" value={country} onChange={(e) => setCountry(e.target.value as TaxCountryCode)}>
+                <option value="FR">🇫🇷 France</option>
+                <option value="BE">🇧🇪 Belgique</option>
+                <option value="CH">🇨🇭 Suisse</option>
+                <option value="UK">🇬🇧 Royaume-Uni</option>
+                <option value="AE">🇦🇪 Émirats Arabes Unis</option>
+                <option value="SA">🇸🇦 Arabie Saoudite</option>
+                <option value="CA">🇨🇦 Canada</option>
+                <option value="US">🇺🇸 États-Unis</option>
+                <option value="DE">🇩🇪 Allemagne</option>
+                <option value="MA">🇲🇦 Maroc</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="set-currency">Devise d’affichage</label>
+              <select id="set-currency" value={currency} onChange={(e) => setCurrency(e.target.value as DisplayCurrency)}>
+                <option value="EUR">EUR (€)</option>
+                <option value="USD">USD ($)</option>
+                <option value="CHF">CHF</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="AED">AED</option>
+                <option value="SAR">SAR</option>
+                <option value="CAD">CAD ($)</option>
+                <option value="MAD">MAD</option>
+              </select>
+            </div>
+            <div className="field">
               <label htmlFor="set-refresh">Auto-refresh live (minutes)</label>
               <select id="set-refresh" value={autoMin} onChange={(e) => setAutoMin(e.target.value)}>
                 <option value="1">Toutes les 1 min</option>
@@ -179,6 +219,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <option value="30">Toutes les 30 min</option>
                 <option value="60">Toutes les 60 min</option>
               </select>
+            </div>
+            <div className="field full" style={{ background: '#18181E', padding: 12, borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', color: 'var(--text-primary)' }}>
+                <span>
+                  <strong style={{ color: 'var(--gold)' }}>Mode Finance Islamique (Charia)</strong> — Screening, ETFs Halal (HIWS…), Zakat al-Mal & Purification
+                </span>
+                <input
+                  type="checkbox"
+                  checked={islamicMode}
+                  onChange={(e) => setIslamicMode(e.target.checked)}
+                />
+              </label>
+              {islamicMode && (
+                <div style={{ marginTop: 10 }}>
+                  <label htmlFor="set-shariah-std" style={{ display: 'block', marginBottom: 4 }}>Standard de conformité</label>
+                  <select
+                    id="set-shariah-std"
+                    value={shariahStandard}
+                    onChange={(e) => setShariahStandard(e.target.value as ShariahStandard)}
+                    style={{ width: '100%' }}
+                  >
+                    <option value="AAOIFI">AAOIFI (30 % dette / 30 % cash / 5 %)</option>
+                    <option value="MSCI">MSCI Islamic (33,33 % / 33,33 % / 5 %)</option>
+                    <option value="FTSE">FTSE Shariah (33 % / 33 % / 5 %)</option>
+                    <option value="DJIM">Dow Jones Islamic (33 % / 33 % / 5 %)</option>
+                    <option value="CUSTOM">Personnalisé</option>
+                  </select>
+                </div>
+              )}
             </div>
             <div className="field full">
               <label htmlFor="set-pin" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

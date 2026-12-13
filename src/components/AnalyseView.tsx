@@ -61,10 +61,11 @@ type RiskProfile = 'prudent' | 'equilibre' | 'dynamique' | 'agressif';
 type Horizon = 'short' | 'medium' | 'long' | 'very_long';
 type Priority = 'growth' | 'income' | 'security' | 'crypto';
 
-export const AnalyseView: React.FC<{ dashboard: DashboardSummary; hideBalances: boolean }> = ({
-  dashboard,
-  hideBalances,
-}) => {
+export const AnalyseView: React.FC<{
+  dashboard: DashboardSummary;
+  hideBalances: boolean;
+  islamicMode?: boolean;
+}> = ({ dashboard, hideBalances, islamicMode = false }) => {
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
   const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees'>('health');
   const [targetMonths, setTargetMonths] = useState(6);
@@ -107,13 +108,46 @@ export const AnalyseView: React.FC<{ dashboard: DashboardSummary; hideBalances: 
     if (!analytics) return null;
 
     // Base target weights across buckets: [Livrets/Cash, Bourse (PEA/CTO/AV), Immo, Crypto, Métaux]
-    const targets: Record<string, { label: string; pct: number; hint: string; color: string }> = {
-      cash: { label: 'Liquidités & Livrets (Livret A / LDDS)', pct: 15, hint: 'Matelas de sécurité sans risque', color: '#34D399' },
-      stocks: { label: 'Actions & ETFs (PEA / IBKR / Trade Republic)', pct: 55, hint: 'MSCI World (CW8/VWCE), S&P 500, Actions', color: '#E8C082' },
-      realestate: { label: 'Immobilier & SCPI / Assurance Vie', pct: 15, hint: 'SCPI, Fonds Euros, Pierre', color: '#A78BFA' },
-      crypto: { label: 'Cryptomonnaies (BTC / ETH)', pct: 10, hint: 'Bitcoin, Ethereum via Ledger/Kraken', color: '#FB923C' },
-      metals: { label: 'Métaux précieux (Or physique / ETC)', pct: 5, hint: 'Couverture inflation (GOLD.PA)', color: '#FBBF24' },
-    };
+    const targets: Record<string, { label: string; pct: number; hint: string; color: string }> = islamicMode
+      ? {
+          cash: {
+            label: 'Liquidités sans Riba (Compte courant)',
+            pct: 15,
+            hint: 'Matelas de sécurité sans intérêts',
+            color: '#34D399',
+          },
+          stocks: {
+            label: 'ETFs Halal & Actions conformes (CTO IBKR/TR)',
+            pct: 55,
+            hint: 'HIWS, ISWD, IGDA, SPUS (MSCI/AAOIFI)',
+            color: '#E8C082',
+          },
+          realestate: {
+            label: 'Immobilier physique & SCPI conformes',
+            pct: 15,
+            hint: 'Immobilier sans emprunt à Riba',
+            color: '#A78BFA',
+          },
+          crypto: {
+            label: 'Cryptomonnaies (BTC / ETH)',
+            pct: 10,
+            hint: 'Bitcoin, Ethereum via Ledger/Kraken',
+            color: '#FB923C',
+          },
+          metals: {
+            label: 'Or physique & Sukuk (GOLD.PA / SPSK)',
+            pct: 5,
+            hint: 'Or alloué LBMA & Sukuk',
+            color: '#FBBF24',
+          },
+        }
+      : {
+          cash: { label: 'Liquidités & Livrets (Livret A / LDDS)', pct: 15, hint: 'Matelas de sécurité sans risque', color: '#34D399' },
+          stocks: { label: 'Actions & ETFs (PEA / IBKR / Trade Republic)', pct: 55, hint: 'MSCI World (CW8/VWCE), S&P 500, Actions', color: '#E8C082' },
+          realestate: { label: 'Immobilier & SCPI / Assurance Vie', pct: 15, hint: 'SCPI, Fonds Euros, Pierre', color: '#A78BFA' },
+          crypto: { label: 'Cryptomonnaies (BTC / ETH)', pct: 10, hint: 'Bitcoin, Ethereum via Ledger/Kraken', color: '#FB923C' },
+          metals: { label: 'Métaux précieux (Or physique / ETC)', pct: 5, hint: 'Couverture inflation (GOLD.PA)', color: '#FBBF24' },
+        };
 
     if (risk === 'prudent') {
       targets.cash.pct = 35;
@@ -224,7 +258,7 @@ export const AnalyseView: React.FC<{ dashboard: DashboardSummary; hideBalances: 
     });
 
     return { recommendations, emergencyGap, cashTopUp };
-  }, [analytics, risk, horizon, priority, amountToInvest, emergencyCalc]);
+  }, [analytics, risk, horizon, priority, amountToInvest, emergencyCalc, islamicMode]);
 
   if (!analytics || !emergencyCalc) return null;
 
@@ -466,6 +500,7 @@ export const AnalyseView: React.FC<{ dashboard: DashboardSummary; hideBalances: 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Target size={18} color="var(--gold)" />
                 <h2 className="card-title">Mes critères d’investissement</h2>
+                {islamicMode && <span className="brand-badge">Mode Halal</span>}
               </div>
             </div>
 

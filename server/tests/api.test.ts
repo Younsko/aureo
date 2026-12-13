@@ -119,6 +119,55 @@ test('API starts completely empty with 0 demo data and supports real account + C
     assert.equal(ana.upcomingDividends12m.length, 12);
     assert.equal(ana.emergencyFund.liquidCash, 1500);
     assert.ok(ana.wealthScore.total >= 0);
+
+    // Verify default settings (islamic_mode OFF by default, country FR)
+    const setRes = await fetch(`${base}/api/settings`);
+    assert.equal(setRes.status, 200);
+    const setJson = (await setRes.json()) as { islamic_mode: boolean; country: string; currency: string };
+    assert.equal(setJson.islamic_mode, false);
+    assert.equal(setJson.country, 'FR');
+    assert.equal(setJson.currency, 'EUR');
+
+    // Verify Islamic Finance catalog & HIWS screening
+    const catRes = await fetch(`${base}/api/islamic/catalog`);
+    assert.equal(catRes.status, 200);
+    const catJson = (await catRes.json()) as { catalog: { ticker: string }[] };
+    assert.ok(catJson.catalog.some((c) => c.ticker === 'HIWS'));
+
+    const scrRes = await fetch(`${base}/api/islamic/screen?ticker=HIWS`);
+    assert.equal(scrRes.status, 200);
+    const scrJson = (await scrRes.json()) as { status: string; credibility: string };
+    assert.equal(scrJson.status, 'compliant');
+    assert.equal(scrJson.credibility, 'Vérifié Catalogue');
+
+    // Verify Zakat & Purification
+    const zakRes = await fetch(`${base}/api/islamic/zakat`);
+    assert.equal(zakRes.status, 200);
+    const zakJson = (await zakRes.json()) as { nisabEur: number; zakatDueEur: number };
+    assert.ok(zakJson.nisabEur > 0);
+    assert.ok(zakJson.zakatDueEur >= 0);
+
+    const purPost = await fetch(`${base}/api/islamic/purification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: '2026-12-13', asset_name: 'HIWS', amount_eur: 25.5, note: 'Sadaqa' }),
+    });
+    assert.equal(purPost.status, 201);
+    const purGet = await fetch(`${base}/api/islamic/purification`);
+    const purJson = (await purGet.json()) as { donatedThisYearEur: number; logs: unknown[] };
+    assert.equal(purJson.donatedThisYearEur, 25.5);
+    assert.equal(purJson.logs.length, 1);
+
+    // Verify 10-country tax database & expatriation simulator
+    const taxRes = await fetch(`${base}/api/tax/countries`);
+    assert.equal(taxRes.status, 200);
+    const taxCountries = (await taxRes.json()) as { code: string }[];
+    assert.equal(taxCountries.length, 10);
+
+    const simRes = await fetch(`${base}/api/tax/simulate?from=FR&to=AE&gain=50000&dividends=2000`);
+    assert.equal(simRes.status, 200);
+    const simJson = (await simRes.json()) as { taxSaved: number };
+    assert.ok(simJson.taxSaved > 0);
   } finally {
     server.close();
     if (fs.existsSync(tmpDb)) fs.unlinkSync(tmpDb);

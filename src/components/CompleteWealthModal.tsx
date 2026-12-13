@@ -28,6 +28,7 @@ interface CompleteWealthModalProps {
   onSaved: () => void;
   initialCategory?: AssetCategory | null;
   initialInstitution?: string;
+  initialAsset?: { name: string; ticker: string; category: AssetCategory; currency: string } | null;
 }
 
 const INSTITUTION_PRESETS: { name: string; defaultCat: AssetCategory; label: string; color: string }[] = [
@@ -68,6 +69,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   onSaved,
   initialCategory = null,
   initialInstitution = '',
+  initialAsset = null,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedCat, setSelectedCat] = useState<AssetCategory | null>(initialCategory);
@@ -143,18 +145,19 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
         initialInstitution ? `${initialInstitution}` : CATEGORY_CONFIG[selectedCat].label
       );
     }
-    setAssetName('');
-    setTicker('');
+    setAssetName(initialAsset?.name || '');
+    setTicker(initialAsset?.ticker || '');
     setCoingeckoId('');
     setQuantity('1');
     setBuyPrice('');
     setCurrentPrice('');
+    if (initialAsset?.currency) setCurrency(initialAsset.currency);
     setPositionsCsv('');
     setWalletChain('');
     setWalletAddress('');
     setSearchQ('');
     setSearchResults([]);
-  }, [selectedCat, accounts, initialInstitution]);
+  }, [selectedCat, accounts, initialInstitution, initialAsset]);
 
   const runMarketSearch = async (query: string) => {
     setSearchQ(query);

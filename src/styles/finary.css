@@ -892,7 +892,7 @@ dialog.finary-dialog::backdrop {
     inset-block-end: 0;
     z-index: 35;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
     background: rgba(14, 14, 17, 0.94);
     backdrop-filter: blur(14px);
     border-top: 1px solid var(--border-subtle);

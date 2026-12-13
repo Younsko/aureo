@@ -17,12 +17,25 @@ export interface MarketSearchResult {
 }
 
 export async function fetchFxRatesToEur(): Promise<Record<string, number>> {
-  const rates: Record<string, number> = { EUR: 1, USD: 0.945, GBP: 1.19, CHF: 1.07, CAD: 0.67, JPY: 0.0061 };
+  const rates: Record<string, number> = {
+    EUR: 1,
+    USD: 0.945,
+    GBP: 1.19,
+    CHF: 1.07,
+    CAD: 0.67,
+    AED: 0.257,
+    SAR: 0.252,
+    MAD: 0.093,
+    JPY: 0.0061,
+  };
   const pairs = [
     ['USD', 'EURUSD=X'],
     ['GBP', 'EURGBP=X'],
     ['CHF', 'EURCHF=X'],
     ['CAD', 'EURCAD=X'],
+    ['AED', 'EURAED=X'],
+    ['SAR', 'EURSAR=X'],
+    ['MAD', 'EURMAD=X'],
   ] as const;
 
   await Promise.all(
@@ -47,6 +60,92 @@ export async function fetchFxRatesToEur(): Promise<Record<string, number>> {
   );
 
   return rates;
+}
+
+let cachedDisplayFx: { ts: number; rates: Record<string, number> } | null = null;
+
+export async function getDisplayFxRatesFromEur(): Promise<Record<string, number>> {
+  if (cachedDisplayFx && Date.now() - cachedDisplayFx.ts < 15 * 60 * 1000) {
+    return cachedDisplayFx.rates;
+  }
+  const toEur = await fetchFxRatesToEur();
+  const fromEur: Record<string, number> = { EUR: 1 };
+  for (const [ccy, eurPerUnit] of Object.entries(toEur)) {
+    if (eurPerUnit > 0) {
+      fromEur[ccy] = Number((1 / eurPerUnit).toFixed(4));
+    }
+  }
+  cachedDisplayFx = { ts: Date.now(), rates: fromEur };
+  return fromEur;
+}
+
+export async function fetchGoldSilverEurPerGram(): Promise<{
+  goldEurPerGram: number;
+  silverEurPerGram: number;
+  source: 'Live Yahoo' | 'Estimation locale';
+}> {
+  let goldEurPerGram = 82.0;
+  let silverEurPerGram = 0.95;
+  let source: 'Live Yahoo' | 'Estimation locale' = 'Estimation locale';
+
+  try {
+    const [fx, goldQ, silverQ] = await Promise.all([
+      fetchFxRatesToEur(),
+      fetchYahooQuote('GC=F'),
+      fetchYahooQuote('SI=F'),
+    ]);
+    const usdToEur = fx.USD ?? 0.945;
+    if (goldQ?.price && goldQ.price > 0) {
+      goldEurPerGram = Number(((goldQ.price * usdToEur) / 31.1035).toFixed(2));
+      source = 'Live Yahoo';
+    }
+    if (silverQ?.price && silverQ.price > 0) {
+      silverEurPerGram = Number(((silverQ.price * usdToEur) / 31.1035).toFixed(3));
+      source = 'Live Yahoo';
+    }
+  } catch {
+    // Keep safe fallback
+  }
+
+  return { goldEurPerGram, silverEurPerGram, source };
+}
+
+export async function fetchYahooFundamentals(ticker: string): Promise<{
+  available: boolean;
+  name?: string;
+  sector?: string;
+  industry?: string;
+  marketCap?: number;
+  totalDebt?: number;
+  totalCash?: number;
+}> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=assetProfile,financialData,defaultKeyStatistics,price`;
+    const res = await fetch(url, { headers: YAHOO_HEADERS, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return { available: false };
+    const json = (await res.json()) as {
+      quoteSummary?: {
+        result?: Array<{
+          assetProfile?: { sector?: string; industry?: string };
+          financialData?: { totalDebt?: { raw?: number }; totalCash?: { raw?: number } };
+          price?: { longName?: string; shortName?: string; marketCap?: { raw?: number } };
+        }>;
+      };
+    };
+    const r = json.quoteSummary?.result?.[0];
+    if (!r) return { available: false };
+    return {
+      available: true,
+      name: r.price?.longName || r.price?.shortName || ticker,
+      sector: r.assetProfile?.sector || '',
+      industry: r.assetProfile?.industry || '',
+      marketCap: r.price?.marketCap?.raw,
+      totalDebt: r.financialData?.totalDebt?.raw,
+      totalCash: r.financialData?.totalCash?.raw,
+    };
+  } catch {
+    return { available: false };
+  }
 }
 
 export async function fetchYahooQuote(ticker: string): Promise<{
