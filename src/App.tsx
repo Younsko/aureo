@@ -4,6 +4,7 @@ import {
   Compass,
   Eye,
   EyeOff,
+  GraduationCap,
   Home,
   LineChart,
   Lock,
@@ -17,7 +18,7 @@ import {
   Sun,
   Wrench,
 } from 'lucide-react';
-import type { Asset, AssetCategory, DashboardSummary } from '../shared/types';
+import type { Asset, AssetCategory, DashboardSummary, UiMode } from '../shared/types';
 import { apiFetch, setAuthToken } from './utils/api';
 import { formatEur, setDisplayCurrency } from './utils/format';
 import { applyTheme, getStoredThemePreference, resolveTheme, toggleThemeQuick, type ResolvedTheme } from './utils/theme';
@@ -27,10 +28,12 @@ import { PatrimoineView } from './components/PatrimoineView';
 import { AnalyseView } from './components/AnalyseView';
 import { OutilsView } from './components/OutilsView';
 import { IslamicView } from './components/IslamicView';
+import { AcademyView } from './components/AcademyView';
 import { CompleteWealthModal } from './components/CompleteWealthModal';
 import { SettingsModal } from './components/SettingsModal';
+import { OnboardingModal } from './components/OnboardingModal';
 
-type NavTab = 'synthese' | 'patrimoine' | 'budget' | 'analyse' | 'outils' | 'islamic';
+type NavTab = 'synthese' | 'patrimoine' | 'budget' | 'analyse' | 'outils' | 'academy' | 'islamic';
 
 export function App() {
   const [tab, setTab] = useState<NavTab>('synthese');
@@ -54,6 +57,8 @@ export function App() {
     currency: string;
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingAutoChecked, setOnboardingAutoChecked] = useState(false);
 
   const [pinLocked, setPinLocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -77,12 +82,28 @@ export function App() {
       setDisplayCurrency(dash.settings.currency, dash.settings.fx_rates?.[dash.settings.currency] ?? 1);
       setHideBalances(dash.settings.hide_balances);
       setPinLocked(false);
+      if (!onboardingAutoChecked) {
+        setOnboardingAutoChecked(true);
+        if (dash.accounts.length === 0 && !dash.settings.onboarding_done) {
+          setOnboardingOpen(true);
+        }
+      }
     } catch (err) {
       if (err instanceof Error && err.message.includes('PIN')) {
         setPinLocked(true);
       }
     }
-  }, [range, categoryFilter]);
+  }, [range, categoryFilter, onboardingAutoChecked]);
+
+  const handleSetUiMode = async (mode: UiMode) => {
+    if (!dashboard || dashboard.settings.ui_mode === mode) return;
+    setDashboard((prev) => (prev ? { ...prev, settings: { ...prev.settings, ui_mode: mode } } : prev));
+    await apiFetch('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ ui_mode: mode }),
+    }).catch(() => {});
+    showToast(mode === 'simple' ? 'Mode Simple activé (vue épurée)' : 'Mode Expert activé (outils complets)');
+  };
 
   useEffect(() => {
     const onPinReq = () => setPinLocked(true);
@@ -201,16 +222,22 @@ export function App() {
     );
   }
 
-  const navItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'synthese', label: 'Synthèse', icon: <Home size={18} /> },
-    { id: 'patrimoine', label: 'Patrimoine', icon: <LineChart size={18} /> },
-    { id: 'analyse', label: 'Analyse', icon: <Compass size={18} /> },
-    { id: 'budget', label: 'Budget', icon: <Receipt size={18} />, badge: 'LIVE' },
-    { id: 'outils', label: 'Outils', icon: <Wrench size={18} /> },
+  const navItems: { id: NavTab; label: string; shortLabel: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'synthese', label: 'Synthèse', shortLabel: 'Synthèse', icon: <Home size={18} /> },
+    { id: 'patrimoine', label: 'Patrimoine', shortLabel: 'Actifs', icon: <LineChart size={18} /> },
+    { id: 'analyse', label: 'Analyse', shortLabel: 'Analyse', icon: <Compass size={18} /> },
+    { id: 'budget', label: 'Budget', shortLabel: 'Budget', icon: <Receipt size={18} />, badge: 'LIVE' },
+    { id: 'outils', label: 'Outils', shortLabel: 'Outils', icon: <Wrench size={18} /> },
+    { id: 'academy', label: 'Académie', shortLabel: 'Guides', icon: <GraduationCap size={18} /> },
     ...(dashboard?.settings.islamic_mode
-      ? [{ id: 'islamic' as NavTab, label: 'Charia', icon: <MoonStar size={18} />, badge: 'HALAL' }]
+      ? [{ id: 'islamic' as NavTab, label: 'Charia', shortLabel: 'Charia', icon: <MoonStar size={18} />, badge: 'HALAL' }]
       : []),
   ];
+
+  // Keep mobile bottom dock uncluttered (max 5-6 items; Académie is also accessible in mobile topbar)
+  const mobileNavItems = dashboard?.settings.islamic_mode
+    ? navItems.filter((item) => item.id !== 'academy')
+    : navItems;
 
   const userName = dashboard?.settings.user_name || 'Mon Profil';
   const initials = userName
@@ -321,6 +348,35 @@ export function App() {
           </div>
 
           <div className="topbar-actions">
+            {dashboard && (
+              <div className="pill-group desktop-only-pill" role="group" aria-label="Niveau d'interface">
+                <button
+                  type="button"
+                  className={`pill-btn ${dashboard.settings.ui_mode === 'simple' ? 'active' : ''}`}
+                  onClick={() => handleSetUiMode('simple')}
+                >
+                  Simple
+                </button>
+                <button
+                  type="button"
+                  className={`pill-btn ${dashboard.settings.ui_mode === 'expert' ? 'active' : ''}`}
+                  onClick={() => handleSetUiMode('expert')}
+                >
+                  Expert
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className={`icon-btn mobile-only-btn ${tab === 'academy' ? 'is-active' : ''}`}
+              onClick={() => setTab('academy')}
+              aria-label="Académie & Guides"
+              title="Académie & Guides"
+            >
+              <GraduationCap size={16} color="var(--emerald)" />
+            </button>
+
             <button
               type="button"
               className="icon-btn"
@@ -394,6 +450,7 @@ export function App() {
                   onChangeCategory={setCategoryFilter}
                   hideBalances={hideBalances}
                   theme={theme}
+                  uiMode={dashboard.settings.ui_mode}
                   onNavigate={(t) => setTab(t)}
                   onQuickAdd={(cat, inst) => {
                     setWealthInitialCat(cat);
@@ -423,6 +480,7 @@ export function App() {
                   dashboard={dashboard}
                   hideBalances={hideBalances}
                   islamicMode={dashboard.settings.islamic_mode}
+                  uiMode={dashboard.settings.ui_mode}
                 />
               )}
               {tab === 'outils' && (
@@ -430,6 +488,14 @@ export function App() {
                   initialCapital={dashboard.financialWorth}
                   hideBalances={hideBalances}
                   defaultCountry={dashboard.settings.country}
+                />
+              )}
+              {tab === 'academy' && (
+                <AcademyView
+                  theme={theme}
+                  country={dashboard.settings.country}
+                  islamicMode={dashboard.settings.islamic_mode}
+                  hideBalances={hideBalances}
                 />
               )}
               {tab === 'islamic' && (
@@ -453,7 +519,7 @@ export function App() {
       </div>
 
       <nav className="mobile-bottom-nav" aria-label="Navigation mobile">
-        {navItems.map((item) => (
+        {mobileNavItems.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -462,7 +528,7 @@ export function App() {
             onClick={() => setTab(item.id)}
           >
             {item.icon}
-            <span>{item.label}</span>
+            <span>{item.shortLabel}</span>
           </button>
         ))}
       </nav>
@@ -481,15 +547,34 @@ export function App() {
       />
 
       {dashboard && (
-        <SettingsModal
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          settings={dashboard.settings}
-          onUpdated={loadAll}
-          onThemeChanged={() => setTheme(resolveTheme(getStoredThemePreference()))}
-          onTriggerLiveRefresh={handleLiveRefresh}
-          refreshing={refreshing}
-        />
+        <>
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            settings={dashboard.settings}
+            onUpdated={loadAll}
+            onThemeChanged={() => setTheme(resolveTheme(getStoredThemePreference()))}
+            onTriggerLiveRefresh={handleLiveRefresh}
+            refreshing={refreshing}
+            onReopenOnboarding={() => {
+              setSettingsOpen(false);
+              setOnboardingOpen(true);
+            }}
+          />
+
+          <OnboardingModal
+            open={onboardingOpen}
+            onClose={() => setOnboardingOpen(false)}
+            settings={dashboard.settings}
+            onCompleted={loadAll}
+            onThemeChanged={() => setTheme(resolveTheme(getStoredThemePreference()))}
+            onQuickAddAccount={(cat, inst) => {
+              setWealthInitialCat(cat);
+              setWealthInitialInstitution(inst);
+              setWealthModalOpen(true);
+            }}
+          />
+        </>
       )}
 
       {toast && (

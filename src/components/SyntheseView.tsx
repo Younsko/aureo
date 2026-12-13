@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, PieChart, BarChart3, ArrowUpRight, Plus } from 'lucide-react';
-import type { AssetCategory, DashboardSummary } from '../../shared/types';
+import type { AssetCategory, DashboardSummary, UiMode } from '../../shared/types';
 import type { ResolvedTheme } from '../utils/theme';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur, formatSplitMoney } from '../utils/format';
 import { AureoSelect } from './AureoSelect';
 import { BrandLogo } from './BrandLogo';
 import { DonutChart, MiniSparkline, PatrimoineAreaChart } from './Charts';
+import { HelpTip } from './HelpTip';
 import { VisualSlot } from './VisualSlot';
 
 interface SyntheseViewProps {
@@ -16,6 +17,7 @@ interface SyntheseViewProps {
   onChangeCategory: (c: string) => void;
   hideBalances: boolean;
   theme: ResolvedTheme;
+  uiMode?: UiMode;
   onNavigate: (tab: 'patrimoine' | 'budget' | 'analyse') => void;
   onQuickAdd: (cat: AssetCategory, institution?: string) => void;
 }
@@ -39,6 +41,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
   onChangeCategory,
   hideBalances,
   theme,
+  uiMode = 'expert',
   onNavigate,
   onQuickAdd,
 }) => {
@@ -183,7 +186,13 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           style={{ textAlign: 'left', borderColor: metric === 'net' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('net')}
         >
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine net</div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Patrimoine net</span>
+            <HelpTip
+              label="Patrimoine net"
+              text="Total de tes actifs moins tes dettes et emprunts en cours. C’est ta richesse réelle nette."
+            />
+          </div>
           <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6 }}>
             {formatEur(data.netWorth, hideBalances)}
           </div>
@@ -195,7 +204,13 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           style={{ textAlign: 'left', borderColor: metric === 'gross' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('gross')}
         >
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine brut</div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Patrimoine brut</span>
+            <HelpTip
+              label="Patrimoine brut"
+              text="Valeur totale de tous tes comptes, placements et biens avant déduction de tes crédits."
+            />
+          </div>
           <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6 }}>
             {formatEur(data.grossWorth, hideBalances)}
           </div>
@@ -207,7 +222,13 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           style={{ textAlign: 'left', borderColor: metric === 'financial' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('financial')}
         >
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine financier</div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Patrimoine financier</span>
+            <HelpTip
+              label="Patrimoine financier"
+              text="Uniquement tes liquidités, livrets, bourse (PEA/CTO/AV) et cryptos — hors immobilier physique et dettes."
+            />
+          </div>
           <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6 }}>
             {formatEur(data.financialWorth, hideBalances)}
           </div>
@@ -379,33 +400,37 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <AureoSelect
-              ariaLabel="Trier les actifs"
-              value={sortBy}
-              onChange={(v) => setSortBy(v as 'value' | 'gainEur' | 'gainPct')}
-              options={[
-                { value: 'value', label: 'Trier : Valeur' },
-                { value: 'gainEur', label: 'Trier : Plus-value' },
-                { value: 'gainPct', label: 'Trier : Perf %' },
-              ]}
-            />
+            {uiMode === 'expert' && (
+              <>
+                <AureoSelect
+                  ariaLabel="Trier les actifs"
+                  value={sortBy}
+                  onChange={(v) => setSortBy(v as 'value' | 'gainEur' | 'gainPct')}
+                  options={[
+                    { value: 'value', label: 'Trier : Valeur' },
+                    { value: 'gainEur', label: 'Trier : Plus-value' },
+                    { value: 'gainPct', label: 'Trier : Perf %' },
+                  ]}
+                />
 
-            <AureoSelect
-              ariaLabel="Catégorie d'actifs"
-              value={perfFilter}
-              onChange={(v) => {
-                setPerfFilter(v);
-                setCarouselOffset(0);
-              }}
-              options={[
-                { value: 'all', label: 'Toutes catégories' },
-                ...Object.entries(CATEGORY_CONFIG).map(([k, v]) => ({
-                  value: k,
-                  label: v.shortLabel,
-                  color: v.color,
-                })),
-              ]}
-            />
+                <AureoSelect
+                  ariaLabel="Catégorie d'actifs"
+                  value={perfFilter}
+                  onChange={(v) => {
+                    setPerfFilter(v);
+                    setCarouselOffset(0);
+                  }}
+                  options={[
+                    { value: 'all', label: 'Toutes catégories' },
+                    ...Object.entries(CATEGORY_CONFIG).map(([k, v]) => ({
+                      value: k,
+                      label: v.shortLabel,
+                      color: v.color,
+                    })),
+                  ]}
+                />
+              </>
+            )}
 
             <button type="button" className="btn-secondary" onClick={() => onNavigate('patrimoine')}>
               Tout voir <ArrowUpRight size={14} />

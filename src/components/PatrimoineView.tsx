@@ -4,6 +4,7 @@ import type { Account, Asset, AssetCategory } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur } from '../utils/format';
 import { BrandLogo } from './BrandLogo';
+import { HelpTip } from './HelpTip';
 
 interface PatrimoineViewProps {
   accounts: Account[];
@@ -194,7 +195,15 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                             <tr>
                               <th>Actif</th>
                               <th>Qté</th>
-                              <th>PRU</th>
+                              <th>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                  PRU
+                                  <HelpTip
+                                    label="Prix de Revient Unitaire"
+                                    text="Prix moyen d’achat d’une part (incluant tes frais de courtage). Il sert à calculer ta plus-value réelle."
+                                  />
+                                </span>
+                              </th>
                               <th>Cours (€)</th>
                               <th>Valeur</th>
                               <th>Plus-value</th>
@@ -212,9 +221,18 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                               return (
                                 <tr key={asset.id}>
                                   <td data-label="Actif">
-                                    <div style={{ fontWeight: 600 }}>{asset.name}</div>
-                                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                                      {asset.ticker || asset.coingecko_id || 'Manuel'}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                      <span style={{ fontWeight: 600 }}>{asset.name}</span>
+                                      {asset.wallet_address ? (
+                                        <span className="cred-badge is-onchain">On-Chain</span>
+                                      ) : asset.ticker || asset.coingecko_id ? (
+                                        <span className="cred-badge is-live">Live</span>
+                                      ) : (
+                                        <span className="cred-badge">Manuel</span>
+                                      )}
+                                    </div>
+                                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                      {asset.ticker || asset.coingecko_id || 'Saisie manuelle'}
                                       {asset.last_refreshed_at && (
                                         <> · MAJ {new Date(asset.last_refreshed_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</>
                                       )}

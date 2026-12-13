@@ -11,12 +11,13 @@ import {
   Shield,
   Sliders,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode } from '../../shared/types';
+import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode, UiMode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { applyTheme, getStoredThemePreference, type ThemePreference } from '../utils/theme';
 import { AureoSelect } from './AureoSelect';
@@ -39,6 +40,7 @@ interface SettingsModalProps {
   onThemeChanged: () => void;
   onTriggerLiveRefresh: () => Promise<void>;
   refreshing: boolean;
+  onReopenOnboarding?: () => void;
 }
 
 type SettingsSection = 'general' | 'islamic' | 'network' | 'security';
@@ -51,12 +53,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onThemeChanged,
   onTriggerLiveRefresh,
   refreshing,
+  onReopenOnboarding,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [section, setSection] = useState<SettingsSection>('general');
   const [userName, setUserName] = useState(settings.user_name);
   const [country, setCountry] = useState<TaxCountryCode>(settings.country);
   const [currency, setCurrency] = useState<DisplayCurrency>(settings.currency);
+  const [uiMode, setUiMode] = useState<UiMode>(settings.ui_mode);
   const [islamicMode, setIslamicMode] = useState<boolean>(settings.islamic_mode);
   const [shariahStandard, setShariahStandard] = useState<ShariahStandard>(settings.shariah_standard);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredThemePreference());
@@ -75,6 +79,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setUserName(settings.user_name);
       setCountry(settings.country);
       setCurrency(settings.currency);
+      setUiMode(settings.ui_mode);
       setIslamicMode(settings.islamic_mode);
       setShariahStandard(settings.shariah_standard);
       setThemePref(getStoredThemePreference());
@@ -105,6 +110,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         user_name: userName,
         country,
         currency,
+        ui_mode: uiMode,
         islamic_mode: islamicMode,
         shariah_standard: shariahStandard,
         auto_refresh_minutes: Number(autoMin) || 15,
@@ -284,6 +290,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </div>
               </div>
+
+              <div className="surface-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Niveau d’interface</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    Simple (épuré débutant) ou Expert (Look-Through, Health Check, fiscalité)
+                  </div>
+                </div>
+                <div className="pill-group" role="group" aria-label="Mode Simple ou Expert">
+                  <button type="button" className={`pill-btn ${uiMode === 'simple' ? 'active' : ''}`} onClick={() => setUiMode('simple')}>
+                    Simple
+                  </button>
+                  <button type="button" className={`pill-btn ${uiMode === 'expert' ? 'active' : ''}`} onClick={() => setUiMode('expert')}>
+                    Expert
+                  </button>
+                </div>
+              </div>
+
+              {onReopenOnboarding && (
+                <div>
+                  <button type="button" className="btn-secondary" onClick={onReopenOnboarding}>
+                    <Sparkles size={14} color="var(--emerald)" /> Relancer l’assistant de démarrage (Onboarding)
+                  </button>
+                </div>
+              )}
             </>
           )}
 

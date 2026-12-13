@@ -1,20 +1,45 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
   Coins,
   Compass,
   Globe2,
+  Info,
+  Layers,
   Percent,
   ShieldCheck,
   Sparkles,
   Target,
 } from 'lucide-react';
-import type { AssetCategory, DashboardSummary } from '../../shared/types';
+import type { AssetCategory, DashboardSummary, UiMode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
 import { AureoSwitch } from './AureoSwitch';
+import { HelpTip } from './HelpTip';
+
+interface LookThroughPayload {
+  coveredPct: number;
+  regions: { name: string; valueEur: number; pct: number }[];
+  sectors: { name: string; valueEur: number; pct: number }[];
+  topExposures: {
+    name: string;
+    ticker: string;
+    valueEur: number;
+    pct: number;
+    sources: string[];
+    overlap: boolean;
+  }[];
+}
+
+interface HealthCheckIssue {
+  id: string;
+  severity: 'info' | 'warning';
+  title: string;
+  details: string;
+}
 
 interface AnalyticsPayload {
   annualDividends: number;
@@ -66,9 +91,12 @@ export const AnalyseView: React.FC<{
   dashboard: DashboardSummary;
   hideBalances: boolean;
   islamicMode?: boolean;
-}> = ({ dashboard, hideBalances, islamicMode = false }) => {
+  uiMode?: UiMode;
+}> = ({ dashboard, hideBalances, islamicMode = false, uiMode = 'expert' }) => {
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
-  const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees'>('health');
+  const [lookThrough, setLookThrough] = useState<LookThroughPayload | null>(null);
+  const [healthIssues, setHealthIssues] = useState<HealthCheckIssue[]>([]);
+  const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees' | 'lookthrough'>('health');
   const [targetMonths, setTargetMonths] = useState(6);
   const [customBurn, setCustomBurn] = useState<string>('');
 
@@ -87,6 +115,10 @@ export const AnalyseView: React.FC<{
           setAmountToInvest(String(Math.round(res.cashflowStats.avgMonthlySavings)));
         }
       })
+      .catch(() => {});
+    apiFetch<LookThroughPayload>('/api/lookthrough').then(setLookThrough).catch(() => {});
+    apiFetch<{ issues: HealthCheckIssue[] }>('/api/health-check')
+      .then((res) => setHealthIssues(res.issues || []))
       .catch(() => {});
   }, [dashboard.grossWorth]);
 
@@ -289,14 +321,21 @@ export const AnalyseView: React.FC<{
           <button type="button" className={`pill-btn ${subTab === 'fees' ? 'active' : ''}`} onClick={() => setSubTab('fees')}>
             Scanner de Frais
           </button>
+          <button type="button" className={`pill-btn ${subTab === 'lookthrough' ? 'active' : ''}`} onClick={() => setSubTab('lookthrough')}>
+            Look-Through & Santé{healthIssues.length > 0 ? ` (${healthIssues.length})` : ''}
+          </button>
         </div>
       </div>
 
       {/* Top 4 KPI summary */}
       <div className="perf-grid">
         <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
             <Compass size={16} color="var(--gold)" /> Score Patrimonial
+            <HelpTip
+              label="Score Patrimonial"
+              text="Note sur 100 combinant matelas de précaution (30 pts), diversification (30 pts), faiblesse des frais (20 pts) et maîtrise de l’endettement (20 pts)."
+            />
           </div>
           <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--gold)' }}>
             {analytics.wealthScore.total} / 100
@@ -307,8 +346,12 @@ export const AnalyseView: React.FC<{
         </div>
 
         <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
             <ShieldCheck size={16} color={emergencyCalc.months >= 3 ? 'var(--green)' : 'var(--gold)'} /> Matelas de sécurité
+            <HelpTip
+              label="Matelas de sécurité"
+              text="Nombre de mois de dépenses essentielles couverts par tes liquidités disponibles immédiatement (comptes courants + livrets)."
+            />
           </div>
           <div
             className="tabular"
@@ -327,8 +370,12 @@ export const AnalyseView: React.FC<{
         </div>
 
         <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
             <Coins size={16} color="var(--green)" /> Dividendes & Revenus / an
+            <HelpTip
+              label="Yield on Cost"
+              text="Yield actuel = dividendes / valeur aujourd’hui. Yield sur PRU (Yield on Cost) = dividendes rapportés à ton prix d’achat initial."
+            />
           </div>
           <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
             {formatEur(analytics.annualDividends, hideBalances)}
@@ -342,11 +389,11 @@ export const AnalyseView: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
             <Percent size={16} color="var(--red)" /> Frais annuels & Impact 20 ans
           </div>
-          <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--red)' }}>
-            -{formatEur(analytics.annualFees, hideBalances)}
+          <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: analytics.annualFees > 0 ? 'var(--red)' : 'var(--text-primary)' }}>
+            {analytics.annualFees > 0 ? `-${formatEur(analytics.annualFees, hideBalances)}` : formatEur(0, hideBalances)}
           </div>
           <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Coût sur 20 ans : -{formatEur(analytics.feeImpact20y, hideBalances)}
+            Coût sur 20 ans : {analytics.feeImpact20y > 0 ? `-${formatEur(analytics.feeImpact20y, hideBalances)}` : formatEur(0, hideBalances)}
           </div>
         </div>
       </div>
@@ -481,7 +528,13 @@ export const AnalyseView: React.FC<{
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Endettement (LTV)</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span>Endettement (LTV)</span>
+                  <HelpTip
+                    label="Endettement LTV"
+                    text="Loan-to-Value : ratio Dettes totales / Patrimoine brut. Un ratio inférieur à 50 % indique un levier maîtrisé."
+                  />
+                </div>
                 <div className="tabular" style={{ fontSize: '1.1rem', fontWeight: 700 }}>
                   {dashboard.grossWorth > 0
                     ? `${((dashboard.totalLiabilities / dashboard.grossWorth) * 100).toFixed(1).replace('.', ',')} %`
@@ -780,6 +833,156 @@ export const AnalyseView: React.FC<{
               ))}
             </div>
           </section>
+        </div>
+      )}
+      {subTab === 'lookthrough' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Health Check Diagnostic */}
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Activity size={18} color="var(--emerald)" />
+                <h2 className="card-title">Health Check & Qualité des données</h2>
+                {uiMode === 'simple' && <span className="brand-badge">Diagnostic auto</span>}
+              </div>
+              <span className={healthIssues.length === 0 ? 'badge-pos' : 'badge-neg'}>
+                {healthIssues.length === 0 ? 'Sain (0 alerte)' : `${healthIssues.length} point(s) à vérifier`}
+              </span>
+            </div>
+
+            {healthIssues.length === 0 ? (
+              <div className="surface-soft" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.86rem' }}>
+                <CheckCircle2 size={18} color="var(--green)" style={{ flexShrink: 0 }} />
+                <span>
+                  Aucune anomalie détectée : tes PRU, synchronisations, concentrations et virements internes sont propres.
+                </span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {healthIssues.map((issue) => (
+                  <div
+                    key={issue.id}
+                    className="surface-soft"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      borderColor: issue.severity === 'warning' ? 'rgba(230, 194, 122, 0.45)' : 'var(--border-subtle)',
+                    }}
+                  >
+                    {issue.severity === 'warning' ? (
+                      <AlertTriangle size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: 2 }} />
+                    ) : (
+                      <Info size={17} color="var(--emerald)" style={{ flexShrink: 0, marginTop: 2 }} />
+                    )}
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{issue.title}</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>{issue.details}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* ETF Look-Through Transparency */}
+          <div className="dashboard-grid">
+            <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Layers size={18} color="var(--emerald)" />
+                  <h2 className="card-title">Transparence Look-Through (Régions & Secteurs)</h2>
+                  <HelpTip
+                    label="Look-Through ETF"
+                    text="Décompose tes ETFs (HIWS, ISWD, CW8, SPUS, ESE, GOLD.PA…) en exposition réelle par zone géographique, secteur et entreprise sous-jacente."
+                  />
+                </div>
+                {lookThrough && (
+                  <span className="brand-badge">Couverture : {lookThrough.coveredPct} %</span>
+                )}
+              </div>
+
+              {!lookThrough || (lookThrough.regions.length === 0 && lookThrough.sectors.length === 0) ? (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>
+                  Ajoute des ETFs (ex: HIWS.L, ISWD.L, CW8.PA, SPUS) ou actions pour décomposer ton exposition réelle par région et secteur.
+                </p>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Zones géographiques</div>
+                    {lookThrough.regions.map((r) => (
+                      <div key={r.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                          <span style={{ fontWeight: 500 }}>{r.name}</span>
+                          <span className="tabular" style={{ color: 'var(--text-secondary)' }}>
+                            {r.pct} % · {formatEur(r.valueEur, hideBalances)}
+                          </span>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 99, background: 'var(--bg-surface-soft)', overflow: 'hidden' }}>
+                          <div style={{ width: `${Math.min(100, r.pct)}%`, height: '100%', background: 'var(--emerald)', borderRadius: 99 }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Secteurs économiques</div>
+                    {lookThrough.sectors.map((s) => (
+                      <div key={s.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                          <span style={{ fontWeight: 500 }}>{s.name}</span>
+                          <span className="tabular" style={{ color: 'var(--text-secondary)' }}>
+                            {s.pct} % · {formatEur(s.valueEur, hideBalances)}
+                          </span>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 99, background: 'var(--bg-surface-soft)', overflow: 'hidden' }}>
+                          <div style={{ width: `${Math.min(100, s.pct)}%`, height: '100%', background: 'var(--gold)', borderRadius: 99 }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Globe2 size={18} color="var(--gold)" />
+                  <h2 className="card-title">Top Entreprises & Chevauchements</h2>
+                </div>
+              </div>
+
+              {!lookThrough || lookThrough.topExposures.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
+                  Dès que tu détiens un ETF et/ou des actions, Aureo détecte automatiquement si une entreprise (ex: Microsoft, NVIDIA, Apple) se cumule sur plusieurs lignes.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {lookThrough.topExposures.map((c) => (
+                    <div key={c.ticker} className="cat-row">
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{c.name}</span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{c.ticker}</span>
+                          {c.overlap && <span className="badge-neg">Chevauchement ({c.sources.length})</span>}
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                          Via : {c.sources.join(' + ')}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="tabular" style={{ fontWeight: 700, fontSize: '0.88rem' }}>{c.pct} %</div>
+                        <div className="tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          {formatEur(c.valueEur, hideBalances)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       )}
     </div>

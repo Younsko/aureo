@@ -213,6 +213,8 @@ export interface CountryTaxProfile {
   lastUpdated: string;
 }
 
+export type UiMode = 'simple' | 'expert';
+
 export interface AppSettings {
   user_name: string;
   country: TaxCountryCode;
@@ -222,6 +224,8 @@ export interface AppSettings {
   last_full_refresh: string | null;
   has_pin: boolean;
   hide_balances: boolean;
+  ui_mode: UiMode;
+  onboarding_done: boolean;
   islamic_mode: boolean;
   shariah_standard: ShariahStandard;
   shariah_max_debt_pct: number;

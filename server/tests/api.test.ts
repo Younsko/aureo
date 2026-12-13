@@ -120,13 +120,32 @@ test('API starts completely empty with 0 demo data and supports real account + C
     assert.equal(ana.emergencyFund.liquidCash, 1500);
     assert.ok(ana.wealthScore.total >= 0);
 
-    // Verify default settings (islamic_mode OFF by default, country FR)
+    // Verify default settings (islamic_mode OFF by default, country FR, ui_mode expert, onboarding_done false)
     const setRes = await fetch(`${base}/api/settings`);
     assert.equal(setRes.status, 200);
-    const setJson = (await setRes.json()) as { islamic_mode: boolean; country: string; currency: string };
+    const setJson = (await setRes.json()) as {
+      islamic_mode: boolean;
+      country: string;
+      currency: string;
+      ui_mode: string;
+      onboarding_done: boolean;
+    };
     assert.equal(setJson.islamic_mode, false);
     assert.equal(setJson.country, 'FR');
     assert.equal(setJson.currency, 'EUR');
+    assert.equal(setJson.ui_mode, 'expert');
+    assert.equal(setJson.onboarding_done, false);
+
+    // Update ui_mode and onboarding_done
+    const patchSet = await fetch(`${base}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ui_mode: 'simple', onboarding_done: true }),
+    });
+    assert.equal(patchSet.status, 200);
+    const patchedSet = (await patchSet.json()) as { ui_mode: string; onboarding_done: boolean };
+    assert.equal(patchedSet.ui_mode, 'simple');
+    assert.equal(patchedSet.onboarding_done, true);
 
     // Verify Islamic Finance catalog & HIWS screening
     const catRes = await fetch(`${base}/api/islamic/catalog`);
@@ -168,6 +187,62 @@ test('API starts completely empty with 0 demo data and supports real account + C
     assert.equal(simRes.status, 200);
     const simJson = (await simRes.json()) as { taxSaved: number };
     assert.ok(simJson.taxSaved > 0);
+
+    // Verify ETF Look-Through (HIWS.L + direct MSFT overlap) & Health Check (missing PRU)
+    const ibkrAccRes = await fetch(`${base}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'CTO IBKR', institution: 'Interactive Brokers', category: 'cto', balance: 0 }),
+    });
+    assert.equal(ibkrAccRes.status, 201);
+    const ibkrAcc = (await ibkrAccRes.json()) as { id: number };
+
+    await fetch(`${base}/api/assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account_id: ibkrAcc.id,
+        name: 'HSBC MSCI World Islamic ESG',
+        ticker: 'HIWS.L',
+        category: 'cto',
+        quantity: 100,
+        buy_price: 25,
+        current_price: 30,
+        price_eur: 30,
+      }),
+    });
+    await fetch(`${base}/api/assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account_id: ibkrAcc.id,
+        name: 'Microsoft Corp',
+        ticker: 'MSFT',
+        category: 'cto',
+        quantity: 5,
+        buy_price: 0,
+        current_price: 400,
+        price_eur: 400,
+      }),
+    });
+
+    const ltRes = await fetch(`${base}/api/lookthrough`);
+    assert.equal(ltRes.status, 200);
+    const ltJson = (await ltRes.json()) as {
+      coveredPct: number;
+      regions: { name: string; pct: number }[];
+      topExposures: { ticker: string; overlap: boolean }[];
+    };
+    assert.equal(ltJson.coveredPct, 100);
+    assert.ok(ltJson.regions.some((r) => r.name === 'États-Unis'));
+    const msftExp = ltJson.topExposures.find((e) => e.ticker === 'MSFT');
+    assert.ok(msftExp);
+    assert.equal(msftExp.overlap, true);
+
+    const hcRes = await fetch(`${base}/api/health-check`);
+    assert.equal(hcRes.status, 200);
+    const hcJson = (await hcRes.json()) as { issues: { id: string }[] };
+    assert.ok(hcJson.issues.some((i) => i.id === 'missing-pru'));
   } finally {
     server.close();
     if (fs.existsSync(tmpDb)) fs.unlinkSync(tmpDb);

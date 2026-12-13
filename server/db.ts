@@ -227,6 +227,8 @@ function ensureDefaults(db: Database): void {
     ['last_full_refresh', ''],
     ['pin_hash', ''],
     ['hide_balances', '0'],
+    ['ui_mode', 'expert'],
+    ['onboarding_done', '0'],
     ['islamic_mode', '0'],
     ['shariah_standard', 'AAOIFI'],
     ['shariah_max_debt_pct', '30'],

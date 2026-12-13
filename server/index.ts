@@ -29,6 +29,7 @@ import {
   screenTicker,
 } from './islamicData.ts';
 import { TAX_COUNTRIES, simulateExpatriation } from './taxData.ts';
+import { computeLookThrough, computePortfolioHealthCheck } from './lookthroughData.ts';
 import { parseBankStatement, parseBrokerPositionsCsv } from './csvImport.ts';
 import type {
   Account,
@@ -44,6 +45,7 @@ import type {
   SyncLog,
   TaxCountryCode,
   Transaction,
+  UiMode,
 } from '../shared/types.ts';
 
 const CATEGORY_LABELS: Record<AssetCategory, { label: string; color: string }> = {
@@ -90,6 +92,8 @@ function getAppSettings(): AppSettings {
     last_full_refresh: getSetting('last_full_refresh', '') || null,
     has_pin: Boolean(getSetting('pin_hash', '')),
     hide_balances: getSetting('hide_balances', '0') === '1',
+    ui_mode: (getSetting('ui_mode', 'expert') as UiMode) || 'expert',
+    onboarding_done: getSetting('onboarding_done', '0') === '1',
     islamic_mode: getSetting('islamic_mode', '0') === '1',
     shariah_standard: (getSetting('shariah_standard', 'AAOIFI') as ShariahStandard) || 'AAOIFI',
     shariah_max_debt_pct: Number(getSetting('shariah_max_debt_pct', '30')) || 30,
@@ -1229,6 +1233,14 @@ export async function createApp(): Promise<Express> {
         body.hide_balances ? '1' : '0',
       ]);
     }
+    if (body.ui_mode !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('ui_mode', ?)", [body.ui_mode]);
+    }
+    if (body.onboarding_done !== undefined) {
+      execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('onboarding_done', ?)", [
+        body.onboarding_done ? '1' : '0',
+      ]);
+    }
     if (body.islamic_mode !== undefined) {
       execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('islamic_mode', ?)", [
         body.islamic_mode ? '1' : '0',
@@ -1331,6 +1343,19 @@ export async function createApp(): Promise<Express> {
     const gain = Number(req.query.gain || 0);
     const dividends = Number(req.query.dividends || 0);
     res.json(simulateExpatriation(from, to, gain, dividends));
+  });
+
+  // Look-Through ETF Transparency & Data Health Check
+  app.get('/api/lookthrough', (_req, res) => {
+    const assets = queryAll<Asset>('SELECT * FROM assets');
+    res.json(computeLookThrough(assets));
+  });
+
+  app.get('/api/health-check', (_req, res) => {
+    const accounts = queryAll<Account>('SELECT * FROM accounts');
+    const assets = queryAll<Asset>('SELECT * FROM assets');
+    const transactions = queryAll<Transaction>('SELECT * FROM transactions ORDER BY date DESC LIMIT 300');
+    res.json({ issues: computePortfolioHealthCheck(accounts, assets, transactions) });
   });
 
   app.post('/api/settings/reset-empty', (_req, res) => {
