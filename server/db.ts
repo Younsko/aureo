@@ -215,6 +215,36 @@ function createSchema(db: Database): void {
       payload_json TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL,
+      date TEXT NOT NULL,
+      asset_name TEXT NOT NULL,
+      ticker TEXT,
+      side TEXT NOT NULL,
+      quantity REAL NOT NULL DEFAULT 0,
+      price REAL NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'EUR',
+      fees REAL NOT NULL DEFAULT 0,
+      total_eur REAL NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'Manuel',
+      external_hash TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_hash ON orders(external_hash) WHERE external_hash IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS connectors (
+      provider TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      config_json TEXT NOT NULL DEFAULT '{}',
+      last_synced_at TEXT,
+      last_status TEXT,
+      last_message TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 }
 

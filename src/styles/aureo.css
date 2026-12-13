@@ -467,6 +467,14 @@ button {
   transform: scale(0.98);
 }
 
+.btn-gold:disabled,
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
 .btn-secondary {
   min-block-size: max(36px, var(--target-size));
   padding: 7px 14px;
@@ -632,11 +640,18 @@ button {
 .pill-group {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--bg-surface-soft);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   padding: 3px;
   gap: 2px;
+}
+
+.pill-group::-webkit-scrollbar {
+  display: none;
 }
 
 .pill-btn {
@@ -645,6 +660,8 @@ button {
   border-radius: var(--radius-pill);
   font-size: 0.78rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--text-secondary);
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1041,10 +1058,11 @@ dialog.finary-dialog.dialog-narrow {
   inline-size: min(94dvw, 520px);
 }
 
-dialog.finary-dialog.dialog-stable[open] {
+dialog.finary-dialog.dialog-stable[open],
+dialog.finary-dialog.dialog-settings[open] {
   display: flex;
   flex-direction: column;
-  block-size: min(86dvh, 700px);
+  block-size: min(86dvh, 720px);
   overflow: hidden;
 }
 
@@ -1089,7 +1107,9 @@ dialog.finary-dialog::backdrop {
 .settings-layout {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
-  min-block-size: 480px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .settings-nav {
@@ -1099,6 +1119,7 @@ dialog.finary-dialog::backdrop {
   flex-direction: column;
   gap: 4px;
   background: var(--bg-card-elevated);
+  overflow-y: auto;
 }
 
 .settings-pane {
@@ -1106,6 +1127,7 @@ dialog.finary-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  overflow-y: auto;
 }
 
 .wealth-grid {
@@ -1328,6 +1350,10 @@ dialog.finary-dialog::backdrop {
   display: none;
 }
 
+.mobile-express-fab {
+  display: none;
+}
+
 .cred-badge {
   display: inline-flex;
   align-items: center;
@@ -1368,6 +1394,23 @@ dialog.finary-dialog::backdrop {
 
   .mobile-only-btn {
     display: inline-flex;
+  }
+
+  .mobile-express-fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    z-index: 36;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    font-weight: 700;
+    font-size: 0.82rem;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
   }
   .app-shell {
     grid-template-columns: 1fr;
@@ -1414,6 +1457,7 @@ dialog.finary-dialog::backdrop {
   .theme-cards-3,
   .settings-layout {
     grid-template-columns: 1fr;
+    overflow-y: auto;
   }
 
   .settings-nav {
@@ -1421,6 +1465,7 @@ dialog.finary-dialog::backdrop {
     border-bottom: 1px solid var(--border-subtle);
     flex-direction: row;
     overflow-x: auto;
+    flex-shrink: 0;
   }
 
   .cf-kpis {

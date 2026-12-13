@@ -31,13 +31,26 @@ import {
 import { TAX_COUNTRIES, simulateExpatriation } from './taxData.ts';
 import { computeLookThrough, computePortfolioHealthCheck } from './lookthroughData.ts';
 import { parseBankStatement, parseBrokerPositionsCsv } from './csvImport.ts';
+import {
+  applyIbkrFlexXmlToDatabase,
+  getConnectorRow,
+  listConnectorsMasked,
+  saveConnectorConfig,
+  syncAllEnabledConnectors,
+  syncConnector,
+} from './connectorSync.ts';
+import { createGoCardlessRequisition, getGoCardlessToken, listGoCardlessInstitutions } from './connectors/openBanking.ts';
+import { fetchBenchmarkComparison } from './performance.ts';
 import type {
   Account,
   AppSettings,
   Asset,
   AssetCategory,
   CategorizationRule,
+  ConnectorProvider,
   DisplayCurrency,
+  OrderSide,
+  PortfolioOrder,
   PortfolioSnapshot,
   PurificationLog,
   RecurringRule,
@@ -602,6 +615,7 @@ export async function createApp(): Promise<Express> {
   });
 
   app.post('/api/refresh', async (_req, res) => {
+    await syncAllEnabledConnectors().catch(() => []);
     const summary = await refreshAllMarketData('Actualisation manuelle');
     res.json(summary);
   });
@@ -1358,9 +1372,165 @@ export async function createApp(): Promise<Express> {
     res.json({ issues: computePortfolioHealthCheck(accounts, assets, transactions) });
   });
 
+  // Lot 3: Automated Connectors (IBKR Flex, Binance, Kraken, Open Banking GoCardless)
+  app.get('/api/connectors', (_req, res) => {
+    res.json(listConnectorsMasked());
+  });
+
+  app.put('/api/connectors/:provider', (req, res) => {
+    const provider = req.params.provider as ConnectorProvider;
+    const allowed: ConnectorProvider[] = ['ibkr_flex', 'binance', 'kraken', 'gocardless'];
+    if (!allowed.includes(provider)) {
+      res.status(400).json({ error: 'Connecteur inconnu' });
+      return;
+    }
+    const updated = saveConnectorConfig(provider, (req.body || {}) as Record<string, string | boolean | undefined>);
+    res.json(updated);
+  });
+
+  app.post('/api/connectors/:provider/sync', async (req, res) => {
+    const provider = req.params.provider as ConnectorProvider;
+    const result = await syncConnector(provider);
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/connectors/ibkr_flex/import-xml', async (req, res) => {
+    const { xml } = (req.body || {}) as { xml?: string };
+    if (!xml || !xml.includes('<Flex')) {
+      res.status(400).json({ error: 'Contenu XML IBKR Flex invalide' });
+      return;
+    }
+    const summary = await applyIbkrFlexXmlToDatabase(xml, 'manual-xml');
+    res.json({ ok: true, ...summary });
+  });
+
+  app.get('/api/connectors/openbanking/institutions', async (req, res) => {
+    try {
+      const country = String(req.query.country || 'FR');
+      const row = getConnectorRow('gocardless');
+      if (!row.config.secretId || !row.config.secretKey) {
+        res.status(400).json({ error: 'Enregistrez Secret ID et Secret Key GoCardless d’abord.' });
+        return;
+      }
+      const token = await getGoCardlessToken(row.config.secretId, row.config.secretKey);
+      const list = await listGoCardlessInstitutions(token, country);
+      res.json(list.slice(0, 60));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Erreur GoCardless' });
+    }
+  });
+
+  app.post('/api/connectors/openbanking/connect', async (req, res) => {
+    try {
+      const { institutionId, institutionName, redirectUrl } = (req.body || {}) as {
+        institutionId?: string;
+        institutionName?: string;
+        redirectUrl?: string;
+      };
+      if (!institutionId) {
+        res.status(400).json({ error: 'institutionId requis' });
+        return;
+      }
+      const row = getConnectorRow('gocardless');
+      if (!row.config.secretId || !row.config.secretKey) {
+        res.status(400).json({ error: 'Secret ID / Secret Key GoCardless requis' });
+        return;
+      }
+      const token = await getGoCardlessToken(row.config.secretId, row.config.secretKey);
+      const reqCreated = await createGoCardlessRequisition(
+        token,
+        institutionId,
+        redirectUrl || `${req.protocol}://${req.get('host')}/?openbanking=done`
+      );
+      saveConnectorConfig('gocardless', {
+        requisitionId: reqCreated.id,
+        institutionName: institutionName || institutionId,
+      });
+      res.json({ id: reqCreated.id, link: reqCreated.link });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Erreur création lien bancaire' });
+    }
+  });
+
+  // Lot 3: Orders History, TWR / TRI (MWR) & Live Benchmark Comparison
+  app.get('/api/orders', (_req, res) => {
+    const orders = queryAll<PortfolioOrder & { account_name: string }>(
+      `SELECT o.*, a.name as account_name
+       FROM orders o
+       JOIN accounts a ON a.id = o.account_id
+       ORDER BY o.date DESC, o.id DESC`
+    );
+    res.json(orders);
+  });
+
+  app.post('/api/orders', async (req, res) => {
+    const body = (req.body || {}) as Partial<PortfolioOrder>;
+    if (!body.account_id || !body.date || !body.asset_name || !body.side) {
+      res.status(400).json({ error: 'Compte, date, actif et type d’ordre requis' });
+      return;
+    }
+    const side = (body.side.toUpperCase() as OrderSide) || 'BUY';
+    const qty = Number(body.quantity || 0);
+    const price = Number(body.price || 0);
+    const fees = Number(body.fees || 0);
+    const currency = (body.currency || 'EUR').toUpperCase();
+    const fx = currency === 'EUR' ? { EUR: 1 } : await fetchFxRatesToEur();
+    const rate = fx[currency] ?? 1;
+    const totalEur =
+      body.total_eur !== undefined ? Number(body.total_eur) : Number((qty * price * rate).toFixed(2));
+
+    const ins = execute(
+      `INSERT INTO orders (account_id, date, asset_name, ticker, side, quantity, price, currency, fees, total_eur, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        Number(body.account_id),
+        body.date,
+        body.asset_name.trim(),
+        body.ticker ? body.ticker.trim().toUpperCase() : null,
+        side,
+        qty,
+        price,
+        currency,
+        fees,
+        totalEur,
+        body.source || 'Manuel',
+      ]
+    );
+    res.status(201).json(queryOne('SELECT * FROM orders WHERE id = ?', [ins.lastInsertRowId]));
+  });
+
+  app.delete('/api/orders/:id', (req, res) => {
+    execute('DELETE FROM orders WHERE id = ?', [Number(req.params.id)]);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/performance/benchmark', async (req, res) => {
+    const range = String(req.query.range || '1A');
+    const bench = String(req.query.bench || 'HIWS.L');
+    const snapshots = queryAll<PortfolioSnapshot>('SELECT * FROM snapshots ORDER BY date ASC');
+    const orders = queryAll<PortfolioOrder>('SELECT * FROM orders ORDER BY date ASC');
+    const assets = queryAll<Asset>('SELECT * FROM assets WHERE category != ?', ['loan']);
+    const accounts = queryAll<Account>('SELECT * FROM accounts WHERE is_liability = 0');
+
+    const currentFinancialWorth = accounts
+      .filter((a) => ['checking', 'savings', 'pea', 'cto', 'assurance_vie', 'crypto', 'metals', 'startup'].includes(a.category))
+      .reduce((s, a) => s + a.balance, 0);
+    const totalInvested = assets.reduce((s, a) => s + a.quantity * a.buy_price, 0);
+
+    const data = await fetchBenchmarkComparison(
+      range,
+      bench,
+      snapshots,
+      orders,
+      currentFinancialWorth,
+      totalInvested
+    );
+    res.json(data);
+  });
+
   app.post('/api/settings/reset-empty', (_req, res) => {
     const db = getDb();
-    db.run('DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts; DELETE FROM snapshots; DELETE FROM sync_logs;');
+    db.run('DELETE FROM orders; DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts; DELETE FROM snapshots; DELETE FROM sync_logs;');
     persistDatabase();
     res.json({ ok: true });
   });
@@ -1370,6 +1540,7 @@ export async function createApp(): Promise<Express> {
       exported_at: new Date().toISOString(),
       accounts: queryAll('SELECT * FROM accounts'),
       assets: queryAll('SELECT * FROM assets'),
+      orders: queryAll('SELECT * FROM orders'),
       transactions: queryAll('SELECT * FROM transactions'),
       recurring_rules: queryAll('SELECT * FROM recurring_rules'),
       categorization_rules: queryAll('SELECT * FROM categorization_rules'),

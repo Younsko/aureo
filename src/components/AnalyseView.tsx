@@ -19,6 +19,7 @@ import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
 import { AureoSwitch } from './AureoSwitch';
 import { HelpTip } from './HelpTip';
+import { OrdersBenchmarkSection } from './OrdersBenchmarkSection';
 
 interface LookThroughPayload {
   coveredPct: number;
@@ -96,7 +97,7 @@ export const AnalyseView: React.FC<{
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
   const [lookThrough, setLookThrough] = useState<LookThroughPayload | null>(null);
   const [healthIssues, setHealthIssues] = useState<HealthCheckIssue[]>([]);
-  const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees' | 'lookthrough'>('health');
+  const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees' | 'lookthrough' | 'benchmark'>('health');
   const [targetMonths, setTargetMonths] = useState(6);
   const [customBurn, setCustomBurn] = useState<string>('');
 
@@ -323,6 +324,9 @@ export const AnalyseView: React.FC<{
           </button>
           <button type="button" className={`pill-btn ${subTab === 'lookthrough' ? 'active' : ''}`} onClick={() => setSubTab('lookthrough')}>
             Look-Through & Santé{healthIssues.length > 0 ? ` (${healthIssues.length})` : ''}
+          </button>
+          <button type="button" className={`pill-btn ${subTab === 'benchmark' ? 'active' : ''}`} onClick={() => setSubTab('benchmark')}>
+            Ordres & Benchmark
           </button>
         </div>
       </div>
@@ -984,6 +988,14 @@ export const AnalyseView: React.FC<{
             </section>
           </div>
         </div>
+      )}
+
+      {subTab === 'benchmark' && (
+        <OrdersBenchmarkSection
+          accounts={dashboard.accounts}
+          hideBalances={hideBalances}
+          islamicMode={islamicMode}
+        />
       )}
     </div>
   );

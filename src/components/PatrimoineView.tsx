@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, RefreshCw, Trash2, Check, X } from 'lucide-react';
+import { Pencil, Plus, PlugZap, RefreshCw, Trash2, Check, X } from 'lucide-react';
 import type { Account, Asset, AssetCategory } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur } from '../utils/format';
@@ -13,6 +13,7 @@ interface PatrimoineViewProps {
   onAddCategory: (cat: AssetCategory) => void;
   onRefreshData: () => void;
   onTriggerLiveRefresh: () => void;
+  onOpenConnections?: () => void;
   refreshing: boolean;
 }
 
@@ -23,6 +24,7 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
   onAddCategory,
   onRefreshData,
   onTriggerLiveRefresh,
+  onOpenConnections,
   refreshing,
 }) => {
   const [editingAssetId, setEditingAssetId] = useState<number | null>(null);
@@ -76,7 +78,12 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {onOpenConnections && (
+            <button type="button" className="btn-secondary" onClick={onOpenConnections}>
+              <PlugZap size={15} color="var(--emerald)" /> Connexions API
+            </button>
+          )}
           <button type="button" className="btn-secondary" onClick={onTriggerLiveRefresh} disabled={refreshing}>
             <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
             {refreshing ? 'Actualisation...' : 'Actualiser les cours'}

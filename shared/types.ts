@@ -215,6 +215,51 @@ export interface CountryTaxProfile {
 
 export type UiMode = 'simple' | 'expert';
 
+export type OrderSide = 'BUY' | 'SELL' | 'DIVIDEND' | 'FEE';
+
+export interface PortfolioOrder {
+  id: number;
+  account_id: number;
+  account_name?: string;
+  date: string;
+  asset_name: string;
+  ticker: string | null;
+  side: OrderSide;
+  quantity: number;
+  price: number;
+  currency: string;
+  fees: number;
+  total_eur: number;
+  source: string;
+  external_hash: string | null;
+  created_at: string;
+}
+
+export type ConnectorProvider = 'ibkr_flex' | 'binance' | 'kraken' | 'gocardless';
+
+export interface ConnectorSummary {
+  provider: ConnectorProvider;
+  label: string;
+  configured: boolean;
+  enabled: boolean;
+  maskedKey: string;
+  extraConfig: Record<string, string>;
+  last_synced_at: string | null;
+  last_status: string | null;
+  last_message: string | null;
+}
+
+export interface BenchmarkSeriesResult {
+  range: string;
+  benchTicker: string;
+  benchName: string;
+  portfolioTwrPct: number;
+  portfolioMwrPct: number;
+  benchmarkReturnPct: number;
+  alphaPct: number;
+  points: { date: string; portfolioIdx: number; benchmarkIdx: number }[];
+}
+
 export interface AppSettings {
   user_name: string;
   country: TaxCountryCode;

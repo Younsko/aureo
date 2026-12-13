@@ -17,6 +17,7 @@ import {
   Settings,
   Sun,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import type { Asset, AssetCategory, DashboardSummary, UiMode } from '../shared/types';
 import { apiFetch, setAuthToken } from './utils/api';
@@ -30,8 +31,10 @@ import { OutilsView } from './components/OutilsView';
 import { IslamicView } from './components/IslamicView';
 import { AcademyView } from './components/AcademyView';
 import { CompleteWealthModal } from './components/CompleteWealthModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { OnboardingModal } from './components/OnboardingModal';
+import { CommandPalette } from './components/CommandPalette';
+import { QuickCashflowModal } from './components/QuickCashflowFab';
 
 type NavTab = 'synthese' | 'patrimoine' | 'budget' | 'analyse' | 'outils' | 'academy' | 'islamic';
 
@@ -57,8 +60,11 @@ export function App() {
     currency: string;
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingAutoChecked, setOnboardingAutoChecked] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [expressOpen, setExpressOpen] = useState(false);
 
   const [pinLocked, setPinLocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -112,12 +118,20 @@ export function App() {
         setTheme(applyTheme(getStoredThemePreference()));
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
     window.addEventListener('aureo:pin-required', onPinReq);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('keydown', onKeyDown);
     loadAll();
     return () => {
       window.removeEventListener('aureo:pin-required', onPinReq);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [loadAll]);
 
@@ -290,12 +304,26 @@ export function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <button type="button" className="nav-item-btn" onClick={() => setSettingsOpen(true)}>
+          <button
+            type="button"
+            className="nav-item-btn"
+            onClick={() => {
+              setSettingsSection('general');
+              setSettingsOpen(true);
+            }}
+          >
             <Settings size={18} />
             <span>Réglages & Tailscale</span>
           </button>
 
-          <button type="button" className="user-chip" onClick={() => setSettingsOpen(true)}>
+          <button
+            type="button"
+            className="user-chip"
+            onClick={() => {
+              setSettingsSection('general');
+              setSettingsOpen(true);
+            }}
+          >
             <span className="avatar-circle">{initials || 'AU'}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>{userName}</div>
@@ -411,8 +439,22 @@ export function App() {
 
             <button
               type="button"
+              className="icon-btn desktop-only-pill"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Palette de commandes rapide (Ctrl+K)"
+              title="Palette rapide (Ctrl+K)"
+              style={{ gap: 6, paddingInline: 10 }}
+            >
+              <span style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Ctrl+K</span>
+            </button>
+
+            <button
+              type="button"
               className="icon-btn"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsSection('general');
+                setSettingsOpen(true);
+              }}
               aria-label="Paramètres et Tailscale"
               title="Paramètres & Tailscale"
             >
@@ -471,6 +513,10 @@ export function App() {
                   }}
                   onRefreshData={loadAll}
                   onTriggerLiveRefresh={handleLiveRefresh}
+                  onOpenConnections={() => {
+                    setSettingsSection('connections');
+                    setSettingsOpen(true);
+                  }}
                   refreshing={refreshing}
                 />
               )}
@@ -533,6 +579,17 @@ export function App() {
         ))}
       </nav>
 
+      <button
+        type="button"
+        className="mobile-express-fab"
+        onClick={() => setExpressOpen(true)}
+        aria-label="Saisie Express Cashflow"
+        title="Saisie Express Cashflow"
+      >
+        <Zap size={17} />
+        <span>Express</span>
+      </button>
+
       <CompleteWealthModal
         open={wealthModalOpen}
         onClose={() => {
@@ -556,9 +613,44 @@ export function App() {
             onThemeChanged={() => setTheme(resolveTheme(getStoredThemePreference()))}
             onTriggerLiveRefresh={handleLiveRefresh}
             refreshing={refreshing}
+            initialSection={settingsSection}
             onReopenOnboarding={() => {
               setSettingsOpen(false);
               setOnboardingOpen(true);
+            }}
+          />
+
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            assets={allAssets}
+            hideBalances={hideBalances}
+            islamicMode={dashboard.settings.islamic_mode}
+            onNavigate={(t) => setTab(t)}
+            onOpenAddAccount={() => {
+              setWealthInitialCat(null);
+              setWealthInitialInstitution('');
+              setWealthModalOpen(true);
+            }}
+            onOpenSettings={(sec) => {
+              setSettingsSection(sec || 'general');
+              setSettingsOpen(true);
+            }}
+            onOpenExpressCashflow={() => setExpressOpen(true)}
+            onRefreshLive={handleLiveRefresh}
+            onToggleTheme={() => setTheme(toggleThemeQuick())}
+            onToggleUiMode={() =>
+              handleSetUiMode(dashboard.settings.ui_mode === 'simple' ? 'expert' : 'simple')
+            }
+          />
+
+          <QuickCashflowModal
+            open={expressOpen}
+            onClose={() => setExpressOpen(false)}
+            accounts={dashboard.accounts}
+            onSaved={(msg) => {
+              loadAll();
+              showToast(msg);
             }}
           />
 

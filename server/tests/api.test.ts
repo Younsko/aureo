@@ -11,6 +11,9 @@ const { initDatabase } = await import('../db.ts');
 await initDatabase();
 const { createApp } = await import('../index.ts');
 const { parseBankCsv, parseBankStatement, parseBrokerPositionsCsv } = await import('../csvImport.ts');
+const { parseIbkrFlexXml } = await import('../connectors/ibkrFlex.ts');
+const { signBinanceQuery, signKrakenRequest, mapExchangeSymbolToCoinGecko } = await import('../connectors/cryptoExchange.ts');
+const { computeXirrPct } = await import('../performance.ts');
 
 test('parseBankCsv parses French & Revolut CSVs accurately', () => {
   const sample = [
@@ -243,8 +246,85 @@ test('API starts completely empty with 0 demo data and supports real account + C
     assert.equal(hcRes.status, 200);
     const hcJson = (await hcRes.json()) as { issues: { id: string }[] };
     assert.ok(hcJson.issues.some((i) => i.id === 'missing-pru'));
+
+    // Lot 3: Verify Connector secret masking + IBKR Flex XML import -> Orders + Benchmark
+    const putConn = await fetch(`${base}/api/connectors/ibkr_flex`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flexToken: 'SECRET_FLEX_TOKEN_123456', queryId: '987654' }),
+    });
+    assert.equal(putConn.status, 200);
+    const connJson = (await putConn.json()) as { configured: boolean; maskedKey: string; extraConfig: { queryId: string } };
+    assert.equal(connJson.configured, true);
+    assert.ok(!connJson.maskedKey.includes('SECRET_FLEX_TOKEN'));
+    assert.equal(connJson.extraConfig.queryId, '987654');
+
+    const ibkrFlexXml = `
+      <FlexQueryResponse queryName="Aureo" type="AF">
+        <FlexStatements count="1">
+          <FlexStatement accountId="U123456">
+            <OpenPositions>
+              <OpenPosition symbol="HIWS" isin="IE000X9FTI22" description="HSBC MSCI WORLD ISLAMIC ESG" currency="USD" position="50" costBasisPrice="28.5" markPrice="31.2" levelOfDetail="SUMMARY" />
+            </OpenPositions>
+            <CashReport>
+              <CashReportCurrency currency="EUR" endingCash="1250.50" />
+            </CashReport>
+            <Trades>
+              <Trade tradeID="T-1001" tradeDate="2026-01-15" symbol="HIWS" description="HSBC MSCI WORLD ISLAMIC ESG" buySell="BUY" quantity="50" tradePrice="28.5" ibCommission="-1.5" currency="USD" levelOfDetail="EXECUTION" />
+            </Trades>
+          </FlexStatement>
+        </FlexStatements>
+      </FlexQueryResponse>
+    `;
+    const xmlRes = await fetch(`${base}/api/connectors/ibkr_flex/import-xml`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ xml: ibkrFlexXml }),
+    });
+    assert.equal(xmlRes.status, 200);
+    const xmlJson = (await xmlRes.json()) as { positionsSynced: number; tradesSynced: number };
+    assert.equal(xmlJson.positionsSynced, 1);
+    assert.equal(xmlJson.tradesSynced, 1);
+
+    const ordRes = await fetch(`${base}/api/orders`);
+    assert.equal(ordRes.status, 200);
+    const ordList = (await ordRes.json()) as { ticker: string; side: string }[];
+    assert.ok(ordList.some((o) => o.ticker === 'HIWS' && o.side === 'BUY'));
+
+    const benchRes = await fetch(`${base}/api/performance/benchmark?range=1A&bench=HIWS.L`);
+    assert.equal(benchRes.status, 200);
+    const benchJson = (await benchRes.json()) as { benchTicker: string; portfolioMwrPct: number };
+    assert.equal(benchJson.benchTicker, 'HIWS.L');
+    assert.equal(typeof benchJson.portfolioMwrPct, 'number');
   } finally {
     server.close();
     if (fs.existsSync(tmpDb)) fs.unlinkSync(tmpDb);
   }
+});
+
+test('Lot 3 unit tests: IBKR XML parser, Binance/Kraken HMAC signatures & XIRR', () => {
+  const xml = `
+    <FlexQueryResponse>
+      <OpenPosition symbol="AAPL" description="Apple Inc" currency="USD" position="10" costBasisPrice="180" markPrice="220" levelOfDetail="SUMMARY" />
+      <Trade tradeID="EX-1" tradeDate="20260201" symbol="AAPL" buySell="BUY" quantity="10" tradePrice="180" ibCommission="-1" currency="USD" levelOfDetail="EXECUTION" />
+      <CashTransaction transactionID="DIV-1" dateTime="20260301" symbol="AAPL" type="Dividends" amount="12.50" currency="USD" />
+    </FlexQueryResponse>
+  `;
+  const parsed = parseIbkrFlexXml(xml);
+  assert.equal(parsed.positions.length, 1);
+  assert.equal(parsed.trades.length, 1);
+  assert.equal(parsed.trades[0].date, '2026-02-01');
+  assert.equal(parsed.dividends.length, 1);
+
+  const binSig = signBinanceQuery('timestamp=1700000000000', 'my_secret');
+  assert.equal(binSig.length, 64);
+  const krkSig = signKrakenRequest('/0/private/Balance', '1700000000', 'nonce=1700000000', Buffer.from('secret').toString('base64'));
+  assert.ok(krkSig.length > 20);
+  assert.equal(mapExchangeSymbolToCoinGecko('XXBT').coingeckoId, 'bitcoin');
+
+  const xirr = computeXirrPct([
+    { date: '2025-01-01', amount: -1000 },
+    { date: '2026-01-01', amount: 1100 },
+  ]);
+  assert.ok(xirr > 9.5 && xirr < 10.5);
 });

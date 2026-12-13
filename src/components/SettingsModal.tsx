@@ -16,12 +16,14 @@ import {
   Trash2,
   Upload,
   X,
+  PlugZap,
 } from 'lucide-react';
 import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode, UiMode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { applyTheme, getStoredThemePreference, type ThemePreference } from '../utils/theme';
 import { AureoSelect } from './AureoSelect';
 import { AureoSwitch } from './AureoSwitch';
+import { ConnectionsPane } from './ConnectionsPane';
 
 interface NetworkInfo {
   hostname: string;
@@ -32,6 +34,8 @@ interface NetworkInfo {
   tailscaleDnsUrl: string | null;
 }
 
+export type SettingsSection = 'general' | 'connections' | 'islamic' | 'network' | 'security';
+
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
@@ -41,9 +45,8 @@ interface SettingsModalProps {
   onTriggerLiveRefresh: () => Promise<void>;
   refreshing: boolean;
   onReopenOnboarding?: () => void;
+  initialSection?: SettingsSection;
 }
-
-type SettingsSection = 'general' | 'islamic' | 'network' | 'security';
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -54,9 +57,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onTriggerLiveRefresh,
   refreshing,
   onReopenOnboarding,
+  initialSection = 'general',
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [section, setSection] = useState<SettingsSection>('general');
+  const [section, setSection] = useState<SettingsSection>(initialSection);
   const [userName, setUserName] = useState(settings.user_name);
   const [country, setCountry] = useState<TaxCountryCode>(settings.country);
   const [currency, setCurrency] = useState<DisplayCurrency>(settings.currency);
@@ -76,6 +80,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const d = dialogRef.current;
     if (!d) return;
     if (open && !d.open) {
+      setSection(initialSection);
       setUserName(settings.user_name);
       setCountry(settings.country);
       setCurrency(settings.currency);
@@ -152,7 +157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <dialog ref={dialogRef} className="finary-dialog" aria-labelledby="settings-title">
+    <dialog ref={dialogRef} className="finary-dialog dialog-settings" aria-labelledby="settings-title">
       <div className="dialog-header">
         <div>
           <h1 id="settings-title" style={{ fontSize: '1.12rem', fontWeight: 700 }}>
@@ -172,6 +177,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {(
             [
               ['general', 'Général & Thème', <Sliders size={16} />],
+              ['connections', 'Connexions API', <PlugZap size={16} />],
               ['islamic', 'Finance Islamique', <MoonStar size={16} />],
               ['network', 'Réseau & Tailscale', <Server size={16} />],
               ['security', 'Sécurité & Données', <Shield size={16} />],
@@ -317,6 +323,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </>
           )}
+
+          {section === 'connections' && <ConnectionsPane onSynced={onUpdated} />}
 
           {section === 'islamic' && (
             <>
@@ -515,9 +523,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button type="button" className="btn-secondary" onClick={onClose}>
               Fermer
             </button>
-            <button type="submit" className="btn-gold">
-              Enregistrer
-            </button>
+            {section !== 'connections' && (
+              <button type="submit" className="btn-gold">
+                Enregistrer
+              </button>
+            )}
           </div>
         </form>
       </div>
