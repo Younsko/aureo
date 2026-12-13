@@ -1,142 +1,733 @@
-import React, { useEffect, useState } from 'react';
-import { Coins, Globe2, Percent, ShieldAlert } from 'lucide-react';
-import type { DashboardSummary } from '../../shared/types';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Coins,
+  Compass,
+  Globe2,
+  Percent,
+  ShieldCheck,
+  Sparkles,
+  Target,
+} from 'lucide-react';
+import type { AssetCategory, DashboardSummary } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
 
 interface AnalyticsPayload {
   annualDividends: number;
   monthlyDividends: number;
+  currentYieldPct: number;
+  yieldOnCostPct: number;
+  upcomingDividends12m: {
+    monthIndex: number;
+    label: string;
+    amount: number;
+    sources: string[];
+  }[];
   annualFees: number;
   avgFeePct: number;
-  dividendAssets: { name: string; ticker: string | null; annualDividend: number; yieldPct: number }[];
+  feeImpact10y: number;
+  feeImpact20y: number;
+  dividendAssets: { name: string; ticker: string | null; annualDividend: number; yieldPct: number; months: number[] }[];
   feeAssets: { name: string; annualFee: number; feePct: number; value: number }[];
   currencies: { currency: string; value: number; pct: number }[];
+  emergencyFund: {
+    liquidCash: number;
+    avgMonthlyEssentialOutflow: number;
+    monthsCovered: number;
+    recommendedMin: number;
+    recommendedTarget: number;
+    hasRealCashflowData: boolean;
+  };
+  cashflowStats: {
+    avgMonthlyInflow: number;
+    avgMonthlyOutflow: number;
+    avgMonthlySavings: number;
+    savingsRatePct: number;
+  };
+  allocationByCategory: { category: AssetCategory; label: string; value: number; pct: number }[];
+  wealthScore: {
+    total: number;
+    emergencyPts: number;
+    diversificationPts: number;
+    feePts: number;
+    debtPts: number;
+  };
 }
+
+type RiskProfile = 'prudent' | 'equilibre' | 'dynamique' | 'agressif';
+type Horizon = 'short' | 'medium' | 'long' | 'very_long';
+type Priority = 'growth' | 'income' | 'security' | 'crypto';
 
 export const AnalyseView: React.FC<{ dashboard: DashboardSummary; hideBalances: boolean }> = ({
   dashboard,
   hideBalances,
 }) => {
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
+  const [subTab, setSubTab] = useState<'health' | 'allocator' | 'dividends' | 'fees'>('health');
+  const [targetMonths, setTargetMonths] = useState(6);
+  const [customBurn, setCustomBurn] = useState<string>('');
+
+  // Criteria Allocator state
+  const [risk, setRisk] = useState<RiskProfile>('dynamique');
+  const [horizon, setHorizon] = useState<Horizon>('long');
+  const [priority, setPriority] = useState<Priority>('growth');
+  const [amountToInvest, setAmountToInvest] = useState<string>('1000');
 
   useEffect(() => {
-    apiFetch<AnalyticsPayload>('/api/analytics').then(setAnalytics).catch(() => {});
+    apiFetch<AnalyticsPayload>('/api/analytics')
+      .then((res) => {
+        setAnalytics(res);
+        if (res.cashflowStats.avgMonthlySavings > 100) {
+          setAmountToInvest(String(Math.round(res.cashflowStats.avgMonthlySavings)));
+        }
+      })
+      .catch(() => {});
   }, [dashboard.grossWorth]);
 
-  if (!analytics) return null;
+  const emergencyCalc = useMemo(() => {
+    if (!analytics) return null;
+    const burn =
+      Number(customBurn) > 0
+        ? Number(customBurn)
+        : analytics.emergencyFund.avgMonthlyEssentialOutflow > 0
+          ? analytics.emergencyFund.avgMonthlyEssentialOutflow
+          : 1800;
+    const liquid = analytics.emergencyFund.liquidCash;
+    const months = burn > 0 ? liquid / burn : 0;
+    const targetEur = burn * targetMonths;
+    const gap = targetEur - liquid;
+    return { burn, liquid, months, targetEur, gap };
+  }, [analytics, customBurn, targetMonths]);
+
+  // Dynamic Target Allocation Engine based on User Criteria
+  const allocationPlan = useMemo(() => {
+    if (!analytics) return null;
+
+    // Base target weights across buckets: [Livrets/Cash, Bourse (PEA/CTO/AV), Immo, Crypto, Métaux]
+    const targets: Record<string, { label: string; pct: number; hint: string; color: string }> = {
+      cash: { label: 'Liquidités & Livrets (Livret A / LDDS)', pct: 15, hint: 'Matelas de sécurité sans risque', color: '#34D399' },
+      stocks: { label: 'Actions & ETFs (PEA / IBKR / Trade Republic)', pct: 55, hint: 'MSCI World (CW8/VWCE), S&P 500, Actions', color: '#E8C082' },
+      realestate: { label: 'Immobilier & SCPI / Assurance Vie', pct: 15, hint: 'SCPI, Fonds Euros, Pierre', color: '#A78BFA' },
+      crypto: { label: 'Cryptomonnaies (BTC / ETH)', pct: 10, hint: 'Bitcoin, Ethereum via Ledger/Kraken', color: '#FB923C' },
+      metals: { label: 'Métaux précieux (Or physique / ETC)', pct: 5, hint: 'Couverture inflation (GOLD.PA)', color: '#FBBF24' },
+    };
+
+    if (risk === 'prudent') {
+      targets.cash.pct = 35;
+      targets.stocks.pct = 30;
+      targets.realestate.pct = 25;
+      targets.crypto.pct = 2;
+      targets.metals.pct = 8;
+    } else if (risk === 'equilibre') {
+      targets.cash.pct = 20;
+      targets.stocks.pct = 48;
+      targets.realestate.pct = 20;
+      targets.crypto.pct = 7;
+      targets.metals.pct = 5;
+    } else if (risk === 'dynamique') {
+      targets.cash.pct = 10;
+      targets.stocks.pct = 62;
+      targets.realestate.pct = 12;
+      targets.crypto.pct = 12;
+      targets.metals.pct = 4;
+    } else {
+      targets.cash.pct = 5;
+      targets.stocks.pct = 65;
+      targets.realestate.pct = 5;
+      targets.crypto.pct = 20;
+      targets.metals.pct = 5;
+    }
+
+    if (horizon === 'short') {
+      targets.cash.pct += 25;
+      targets.stocks.pct = Math.max(10, targets.stocks.pct - 20);
+      targets.crypto.pct = Math.max(0, targets.crypto.pct - 5);
+    } else if (horizon === 'very_long') {
+      targets.stocks.pct += 8;
+      targets.cash.pct = Math.max(5, targets.cash.pct - 8);
+    }
+
+    if (priority === 'income') {
+      targets.realestate.pct += 10;
+      targets.stocks.pct = Math.max(20, targets.stocks.pct - 5);
+      targets.crypto.pct = Math.max(0, targets.crypto.pct - 5);
+      targets.stocks.hint = 'ETFs distribuants, Aristocrates dividendes, Obligations';
+    } else if (priority === 'crypto') {
+      targets.crypto.pct += 10;
+      targets.realestate.pct = Math.max(0, targets.realestate.pct - 10);
+    } else if (priority === 'security') {
+      targets.cash.pct += 10;
+      targets.metals.pct += 5;
+      targets.stocks.pct = Math.max(15, targets.stocks.pct - 10);
+      targets.crypto.pct = Math.max(0, targets.crypto.pct - 5);
+    }
+
+    // Normalize to 100%
+    const sumPct = Object.values(targets).reduce((s, t) => s + t.pct, 0) || 100;
+    for (const key of Object.keys(targets)) {
+      targets[key].pct = Number(((targets[key].pct / sumPct) * 100).toFixed(1));
+    }
+
+    // Compute current bucket amounts
+    const catMap = new Map(analytics.allocationByCategory.map((c) => [c.category, c.value]));
+    const currentBuckets: Record<string, number> = {
+      cash: (catMap.get('checking') ?? 0) + (catMap.get('savings') ?? 0),
+      stocks: (catMap.get('pea') ?? 0) + (catMap.get('cto') ?? 0) + (catMap.get('startup') ?? 0),
+      realestate: (catMap.get('real_estate') ?? 0) + (catMap.get('assurance_vie') ?? 0),
+      crypto: catMap.get('crypto') ?? 0,
+      metals: (catMap.get('metals') ?? 0) + (catMap.get('other') ?? 0),
+    };
+
+    const totalGross = Object.values(currentBuckets).reduce((s, v) => s + v, 0);
+    const budget = Math.max(0, Number(amountToInvest) || 0);
+
+    // If emergency fund is under target, prioritize filling it first!
+    const emergencyGap = Math.max(0, emergencyCalc?.gap ?? 0);
+    let remainingBudget = budget;
+    const cashTopUp = Math.min(remainingBudget, emergencyGap);
+    remainingBudget -= cashTopUp;
+
+    const rows = Object.entries(targets).map(([key, t]) => {
+      const currentEur = currentBuckets[key] ?? 0;
+      const currentPct = totalGross > 0 ? (currentEur / totalGross) * 100 : 0;
+      const idealFutureEur = (totalGross + budget) * (t.pct / 100);
+      const deficitEur = Math.max(0, idealFutureEur - currentEur);
+      return {
+        key,
+        ...t,
+        currentEur,
+        currentPct: Number(currentPct.toFixed(1)),
+        deficitEur,
+      };
+    });
+
+    const totalDeficit = rows.reduce((s, r) => s + r.deficitEur, 0);
+    const recommendations = rows.map((r) => {
+      let suggestedEur = 0;
+      if (r.key === 'cash' && cashTopUp > 0) {
+        suggestedEur += cashTopUp;
+      }
+      if (remainingBudget > 0) {
+        if (totalDeficit > 0) {
+          suggestedEur += (r.deficitEur / totalDeficit) * remainingBudget;
+        } else {
+          suggestedEur += (r.pct / 100) * remainingBudget;
+        }
+      }
+      return {
+        ...r,
+        suggestedEur: Math.round(suggestedEur),
+      };
+    });
+
+    return { recommendations, emergencyGap, cashTopUp };
+  }, [analytics, risk, horizon, priority, amountToInvest, emergencyCalc]);
+
+  if (!analytics || !emergencyCalc) return null;
+
+  const maxDivMonth = Math.max(...analytics.upcomingDividends12m.map((m) => m.amount), 1);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div>
-        <h1 style={{ fontSize: '1.35rem', fontWeight: 700 }}>Analyse Avancée</h1>
-        <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-          Dividendes projetés, scanner de frais cachés & exposition devises — débloqué sans abonnement
-        </p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ fontSize: '1.35rem', fontWeight: 700 }}>Analyse & Stratégie Patrimoniale</h1>
+          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            Épargne de précaution, allocation optimale selon tes critères, dividendes à venir et frais cachés
+          </p>
+        </div>
+
+        <div className="pill-group" role="tablist">
+          <button type="button" className={`pill-btn ${subTab === 'health' ? 'active' : ''}`} onClick={() => setSubTab('health')}>
+            Bilan & Précaution
+          </button>
+          <button type="button" className={`pill-btn ${subTab === 'allocator' ? 'active' : ''}`} onClick={() => setSubTab('allocator')}>
+            Où investir (Critères)
+          </button>
+          <button type="button" className={`pill-btn ${subTab === 'dividends' ? 'active' : ''}`} onClick={() => setSubTab('dividends')}>
+            Dividendes & Rendement
+          </button>
+          <button type="button" className={`pill-btn ${subTab === 'fees' ? 'active' : ''}`} onClick={() => setSubTab('fees')}>
+            Scanner de Frais
+          </button>
+        </div>
       </div>
 
-      {/* Top 4 summary KPIs */}
+      {/* Top 4 KPI summary */}
       <div className="perf-grid">
         <div className="card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            <Coins size={16} color="var(--gold)" /> Revenus passifs / an
+            <Compass size={16} color="var(--gold)" /> Score Patrimonial
           </div>
-          <div className="tabular" style={{ fontSize: '1.55rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
+          <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--gold)' }}>
+            {analytics.wealthScore.total} / 100
+          </div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Précaution {analytics.wealthScore.emergencyPts}/30 · Diversif {analytics.wealthScore.diversificationPts}/30
+          </div>
+        </div>
+
+        <div className="card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+            <ShieldCheck size={16} color={emergencyCalc.months >= 3 ? 'var(--green)' : 'var(--gold)'} /> Matelas de sécurité
+          </div>
+          <div
+            className="tabular"
+            style={{
+              fontSize: '1.65rem',
+              fontWeight: 700,
+              marginTop: 8,
+              color: emergencyCalc.months >= targetMonths ? 'var(--green)' : emergencyCalc.months >= 3 ? 'var(--gold)' : 'var(--red)',
+            }}
+          >
+            {emergencyCalc.months.toFixed(1).replace('.', ',')} mois
+          </div>
+          <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Liquidités : {formatEur(emergencyCalc.liquid, hideBalances)}
+          </div>
+        </div>
+
+        <div className="card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+            <Coins size={16} color="var(--green)" /> Dividendes & Revenus / an
+          </div>
+          <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
             {formatEur(analytics.annualDividends, hideBalances)}
           </div>
-          <div className="tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Soit {formatEur(analytics.monthlyDividends, hideBalances)} / mois
+          <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Yield actuel {analytics.currentYieldPct}% · Sur PRU {analytics.yieldOnCostPct}%
           </div>
         </div>
 
         <div className="card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            <Percent size={16} color="var(--red)" /> Frais annuels estimés
+            <Percent size={16} color="var(--red)" /> Frais annuels & Impact 20 ans
           </div>
-          <div className="tabular" style={{ fontSize: '1.55rem', fontWeight: 700, marginTop: 8, color: 'var(--red)' }}>
+          <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--red)' }}>
             -{formatEur(analytics.annualFees, hideBalances)}
           </div>
-          <div className="tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Moyenne pondérée : {analytics.avgFeePct.toFixed(2).replace('.', ',')} % / an
-          </div>
-        </div>
-
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            <ShieldAlert size={16} color="#A78BFA" /> Endettement (LTV)
-          </div>
-          <div className="tabular" style={{ fontSize: '1.55rem', fontWeight: 700, marginTop: 8 }}>
-            {dashboard.grossWorth > 0
-              ? `${((dashboard.totalLiabilities / dashboard.grossWorth) * 100).toFixed(1).replace('.', ',')} %`
-              : '0 %'}
-          </div>
-          <div className="tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Dettes : {formatEur(dashboard.totalLiabilities, hideBalances)}
-          </div>
-        </div>
-
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            <Globe2 size={16} color="#60A5FA" /> Devises exposées
-          </div>
-          <div style={{ fontSize: '1.55rem', fontWeight: 700, marginTop: 8 }}>{analytics.currencies.length}</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            {analytics.currencies.map((c) => `${c.currency} ${c.pct}%`).join(' · ')}
+          <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Coût sur 20 ans : -{formatEur(analytics.feeImpact20y, hideBalances)}
           </div>
         </div>
       </div>
 
-      <div className="dashboard-grid">
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Calendrier & Sources de Dividendes / Intérêts</h2>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {analytics.dividendAssets.length === 0 && (
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                Aucun actif à dividende renseigné.
-              </p>
-            )}
-            {analytics.dividendAssets.map((d) => (
-              <div key={d.name} className="cat-row">
-                <div>
-                  <div style={{ fontWeight: 600 }}>{d.name}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Rendement : {d.yieldPct.toFixed(2)} %
-                  </div>
-                </div>
-                <div className="tabular" style={{ fontWeight: 700, color: 'var(--green)' }}>
-                  +{formatEur(d.annualDividend, hideBalances)} / an
-                </div>
+      {subTab === 'health' && (
+        <div className="dashboard-grid">
+          {/* Emergency Fund Card */}
+          <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShieldCheck size={18} color="var(--gold)" />
+                <h2 className="card-title">Épargne de précaution (Matelas de sécurité)</h2>
               </div>
-            ))}
-          </div>
-        </section>
+              <span className={emergencyCalc.gap <= 0 ? 'badge-pos' : 'badge-neg'}>
+                {emergencyCalc.gap <= 0 ? 'Objectif atteint' : `Manque ${formatEur(emergencyCalc.gap, hideBalances)}`}
+              </span>
+            </div>
 
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Scanner de Frais (ETF / Assurance Vie)</h2>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {analytics.feeAssets.length === 0 && (
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Aucun frais annuel détecté.</p>
-            )}
-            {analytics.feeAssets.map((f) => (
-              <div key={f.name} className="cat-row">
-                <div>
-                  <div style={{ fontWeight: 600 }}>{f.name}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {f.feePct.toFixed(2)} % sur {formatEur(f.value, hideBalances)}
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="ef-months">Objectif de sécurité : {targetMonths} mois de dépenses</label>
+                <input
+                  id="ef-months"
+                  type="range"
+                  min="3"
+                  max="12"
+                  step="1"
+                  value={targetMonths}
+                  onChange={(e) => setTargetMonths(Number(e.target.value))}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ef-burn">
+                  Dépenses mensuelles de base (€){' '}
+                  {analytics.emergencyFund.hasRealCashflowData ? '(auto Cashflow)' : '(estimation)'}
+                </label>
+                <input
+                  id="ef-burn"
+                  type="number"
+                  value={customBurn}
+                  onChange={(e) => setCustomBurn(e.target.value)}
+                  placeholder={String(Math.round(emergencyCalc.burn))}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: 6 }}>
+                <span>Couverture actuelle : {formatEur(emergencyCalc.liquid, hideBalances)}</span>
+                <span className="tabular" style={{ color: 'var(--gold)' }}>
+                  Cible ({targetMonths} mois) : {formatEur(emergencyCalc.targetEur, hideBalances)}
+                </span>
+              </div>
+              <div style={{ height: 10, borderRadius: 99, background: '#1E1E24', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    width: `${Math.min(100, (emergencyCalc.liquid / Math.max(1, emergencyCalc.targetEur)) * 100)}%`,
+                    height: '100%',
+                    background:
+                      emergencyCalc.months >= targetMonths
+                        ? '#22C55E'
+                        : emergencyCalc.months >= 3
+                          ? '#E8C082'
+                          : '#EF4444',
+                    borderRadius: 99,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 10,
+                background: '#18181D',
+                fontSize: '0.84rem',
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              {emergencyCalc.gap <= 0 ? (
+                <>
+                  <CheckCircle2 size={18} color="var(--green)" style={{ flexShrink: 0 }} />
+                  <span>
+                    Tu disposes d’un excédent de <strong style={{ color: 'var(--green)' }}>{formatEur(-emergencyCalc.gap, hideBalances)}</strong> au-dessus de ton matelas de sécurité : ce surplus peut être investi sur PEA/CTO.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle size={18} color="var(--gold)" style={{ flexShrink: 0 }} />
+                  <span>
+                    Priorité recommandée : sécurise encore <strong style={{ color: 'var(--gold)' }}>{formatEur(emergencyCalc.gap, hideBalances)}</strong> sur un Livret A / LDDS / Compte rémunéré Trade Republic avant d’augmenter le risque.
+                  </span>
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* Currency & Balance Sheet */}
+          <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Globe2 size={18} color="#60A5FA" />
+                <h2 className="card-title">Exposition Devises & Bilan</h2>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {analytics.currencies.length === 0 && (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>Ajoute des actifs pour voir la répartition par devise.</p>
+              )}
+              {analytics.currencies.map((c) => (
+                <div key={c.currency} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
+                    <span style={{ fontWeight: 600 }}>{c.currency}</span>
+                    <span className="tabular" style={{ color: 'var(--text-secondary)' }}>
+                      {formatEur(c.value, hideBalances)} · {c.pct} %
+                    </span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 99, background: '#1E1E24', overflow: 'hidden' }}>
+                    <div style={{ width: `${c.pct}%`, height: '100%', background: '#60A5FA', borderRadius: 99 }} />
                   </div>
                 </div>
-                <div className="tabular" style={{ fontWeight: 700, color: 'var(--red)' }}>
-                  -{formatEur(f.annualFee, hideBalances)} / an
+              ))}
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Épargne mensuelle moy.</div>
+                <div className="tabular" style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--green)' }}>
+                  {formatEur(analytics.cashflowStats.avgMonthlySavings, hideBalances)}
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
-      </div>
+              <div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Endettement (LTV)</div>
+                <div className="tabular" style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+                  {dashboard.grossWorth > 0
+                    ? `${((dashboard.totalLiabilities / dashboard.grossWorth) * 100).toFixed(1).replace('.', ',')} %`
+                    : '0 %'}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === 'allocator' && allocationPlan && (
+        <div className="dashboard-grid">
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Target size={18} color="var(--gold)" />
+                <h2 className="card-title">Mes critères d’investissement</h2>
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="crit-risk">Profil de risque</label>
+                <select id="crit-risk" value={risk} onChange={(e) => setRisk(e.target.value as RiskProfile)}>
+                  <option value="prudent">Prudent (Sécurité prioritaire)</option>
+                  <option value="equilibre">Équilibré (Rendement / Stabilité)</option>
+                  <option value="dynamique">Dynamique (Croissance long terme)</option>
+                  <option value="agressif">Agressif (Actions + Crypto forts)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="crit-hor">Horizon de placement</label>
+                <select id="crit-hor" value={horizon} onChange={(e) => setHorizon(e.target.value as Horizon)}>
+                  <option value="short">Court terme (&lt; 3 ans)</option>
+                  <option value="medium">Moyen terme (3 – 8 ans)</option>
+                  <option value="long">Long terme (8 – 15 ans)</option>
+                  <option value="very_long">Très long terme (15+ ans)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="crit-prio">Priorité stratégique</label>
+                <select id="crit-prio" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
+                  <option value="growth">Croissance maximale (PEA / ETF Monde)</option>
+                  <option value="income">Revenus passifs (Dividendes & SCPI)</option>
+                  <option value="security">Préservation du capital (Livrets / Or)</option>
+                  <option value="crypto">Conviction Web3 & Tech</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="crit-amt">Montant à placer (€)</label>
+                <input
+                  id="crit-amt"
+                  type="number"
+                  min="0"
+                  step="50"
+                  value={amountToInvest}
+                  onChange={(e) => setAmountToInvest(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {allocationPlan.emergencyGap > 0 && (
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: 12,
+                  borderRadius: 10,
+                  background: 'rgba(232,192,130,0.1)',
+                  border: '1px solid rgba(232,192,130,0.35)',
+                  fontSize: '0.82rem',
+                  color: 'var(--gold)',
+                }}
+              >
+                Règle de priorité : ton matelas de sécurité est sous l’objectif ({targetMonths} mois). L’algorithme alloue en priorité{' '}
+                <strong>{formatEur(allocationPlan.cashTopUp, hideBalances)}</strong> vers tes liquidités, puis rééquilibre le reste !
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Sparkles size={18} color="var(--gold)" />
+                <h2 className="card-title">Où placer tes {formatEur(Number(amountToInvest) || 0, hideBalances)} aujourd’hui</h2>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {allocationPlan.recommendations.map((rec) => (
+                <div
+                  key={rec.key}
+                  style={{
+                    padding: 12,
+                    borderRadius: 12,
+                    background: '#18181D',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ width: 9, height: 9, borderRadius: '50%', background: rec.color }} />
+                      <strong style={{ fontSize: '0.88rem' }}>{rec.label}</strong>
+                    </div>
+                    <span
+                      className="tabular"
+                      style={{
+                        fontWeight: 700,
+                        color: rec.suggestedEur > 0 ? 'var(--gold)' : 'var(--text-muted)',
+                        fontSize: '0.96rem',
+                      }}
+                    >
+                      +{formatEur(rec.suggestedEur, hideBalances)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    <span>{rec.hint}</span>
+                    <span className="tabular">
+                      Actuel : {rec.currentPct}% → Cible : {rec.pct}%
+                    </span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 99, background: '#0F0F12', overflow: 'hidden', position: 'relative' }}>
+                    <div style={{ width: `${Math.min(100, rec.currentPct)}%`, height: '100%', background: rec.color, borderRadius: 99 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === 'dividends' && (
+        <div className="dashboard-grid">
+          <section className="card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CalendarDays size={18} color="var(--green)" />
+                <h2 className="card-title">Calendrier des dividendes à venir (12 mois)</h2>
+              </div>
+              <span className="tabular" style={{ fontWeight: 700, color: 'var(--green)' }}>
+                ~{formatEur(analytics.monthlyDividends, hideBalances)} / mois
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+                gap: 8,
+                alignItems: 'end',
+                height: 210,
+                paddingTop: 20,
+              }}
+            >
+              {analytics.upcomingDividends12m.map((m) => {
+                const barH = Math.max(6, Math.round((m.amount / maxDivMonth) * 140));
+                return (
+                  <div
+                    key={m.label}
+                    title={m.sources.length > 0 ? m.sources.join(', ') : 'Aucun versement prévu'}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'flex-end',
+                      gap: 6,
+                      height: '100%',
+                    }}
+                  >
+                    <span className="tabular" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                      {m.amount > 0 ? (hideBalances ? '••' : `${Math.round(m.amount)}€`) : ''}
+                    </span>
+                    <div
+                      style={{
+                        width: '100%',
+                        maxWidth: 28,
+                        height: barH,
+                        borderRadius: '6px 6px 2px 2px',
+                        background: m.amount > 0 ? 'linear-gradient(180deg, #34D399, #15803D)' : '#202028',
+                      }}
+                    />
+                    <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {m.label.split(' ')[0]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Sources de rendement ({analytics.dividendAssets.length})</h2>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {analytics.dividendAssets.length === 0 && (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  Aucun actif à dividende renseigné. Ajoute des actions/ETFs distribuants ou renseigne le rendement % d’un actif (Livret, SCPI, Fonds Euros) pour voir le calendrier.
+                </p>
+              )}
+              {analytics.dividendAssets.map((d) => (
+                <div key={d.name} className="cat-row">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{d.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      Rendement : {d.yieldPct.toFixed(2)} % · Versement(s) mois {d.months.join(', ')}
+                    </div>
+                  </div>
+                  <div className="tabular" style={{ fontWeight: 700, color: 'var(--green)' }}>
+                    +{formatEur(d.annualDividend, hideBalances)} / an
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === 'fees' && (
+        <div className="dashboard-grid">
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Impact des frais sur ton patrimoine (base 7 % / an)</h2>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Frais / an</div>
+                <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
+                  -{formatEur(analytics.annualFees, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{analytics.avgFeePct}% pondéré</div>
+              </div>
+              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Perte à 10 ans</div>
+                <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
+                  -{formatEur(analytics.feeImpact10y, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Intérêts composés perdus</div>
+              </div>
+              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Perte à 20 ans</div>
+                <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
+                  -{formatEur(analytics.feeImpact20y, hideBalances)}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Surperformance perdue</div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Détail des frais par actif</h2>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {analytics.feeAssets.length === 0 && (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Aucun frais annuel détecté.</p>
+              )}
+              {analytics.feeAssets.map((f) => (
+                <div key={f.name} className="cat-row">
+                  <div>
+                    <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span>{f.name}</span>
+                      {f.feePct > 0.8 && <span className="badge-neg">Frais élevés</span>}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {f.feePct.toFixed(2)} % sur {formatEur(f.value, hideBalances)}
+                    </div>
+                  </div>
+                  <div className="tabular" style={{ fontWeight: 700, color: 'var(--red)' }}>
+                    -{formatEur(f.annualFee, hideBalances)} / an
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 };

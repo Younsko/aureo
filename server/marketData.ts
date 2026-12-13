@@ -54,10 +54,12 @@ export async function fetchYahooQuote(ticker: string): Promise<{
   previousClose: number;
   currency: string;
   sparkline: number[];
+  dividendYieldPct: number | null;
+  dividendMonths: number[];
 } | null> {
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1mo&interval=1d`;
-    const res = await fetch(url, { headers: YAHOO_HEADERS, signal: AbortSignal.timeout(7000) });
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1y&interval=1d&events=div`;
+    const res = await fetch(url, { headers: YAHOO_HEADERS, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
 
     const json = (await res.json()) as {
@@ -68,6 +70,9 @@ export async function fetchYahooQuote(ticker: string): Promise<{
             chartPreviousClose?: number;
             previousClose?: number;
             currency?: string;
+          };
+          events?: {
+            dividends?: Record<string, { amount?: number; date?: number }>;
           };
           indicators?: {
             quote?: Array<{ close?: Array<number | null> }>;
@@ -85,18 +90,88 @@ export async function fetchYahooQuote(ticker: string): Promise<{
     const price = result.meta.regularMarketPrice;
     const previousClose =
       result.meta.previousClose ??
-      result.meta.chartPreviousClose ??
-      (closes.length >= 2 ? closes[closes.length - 2] : price);
+      (closes.length >= 2 ? closes[closes.length - 2] : result.meta.chartPreviousClose ?? price);
+
+    // Extract real trailing 12m dividend yield & payout months
+    const divMap = result.events?.dividends ?? {};
+    const divEvents = Object.values(divMap).filter(
+      (d): d is { amount: number; date: number } => typeof d.amount === 'number' && typeof d.date === 'number'
+    );
+    let dividendYieldPct: number | null = null;
+    const monthSet = new Set<number>();
+
+    if (divEvents.length > 0 && price > 0) {
+      const totalDiv = divEvents.reduce((s, d) => s + d.amount, 0);
+      dividendYieldPct = Number(((totalDiv / price) * 100).toFixed(2));
+      for (const ev of divEvents) {
+        const dt = new Date(ev.date * 1000);
+        monthSet.add(dt.getUTCMonth() + 1); // 1..12
+      }
+    }
 
     return {
       price,
       previousClose,
       currency: (result.meta.currency || 'EUR').toUpperCase(),
-      sparkline: closes.slice(-14),
+      sparkline: closes.slice(-22),
+      dividendYieldPct,
+      dividendMonths: [...monthSet].sort((a, b) => a - b),
     };
   } catch {
     return null;
   }
+}
+
+export async function fetchOnChainBalance(
+  chain: 'btc' | 'eth' | 'sol',
+  address: string
+): Promise<number | null> {
+  const addr = address.trim();
+  if (!addr) return null;
+
+  try {
+    if (chain === 'btc') {
+      const res = await fetch(`https://blockstream.info/api/address/${encodeURIComponent(addr)}`, {
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        chain_stats?: { funded_txo_sum?: number; spent_txo_sum?: number };
+      };
+      const satoshis = (data.chain_stats?.funded_txo_sum ?? 0) - (data.chain_stats?.spent_txo_sum ?? 0);
+      return Number((satoshis / 1e8).toFixed(8));
+    }
+
+    if (chain === 'eth') {
+      const res = await fetch('https://ethereum-rpc.publicnode.com', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [addr, 'latest'] }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { result?: string };
+      if (!data.result) return null;
+      const wei = BigInt(data.result);
+      return Number((Number(wei) / 1e18).toFixed(6));
+    }
+
+    if (chain === 'sol') {
+      const res = await fetch('https://api.mainnet-beta.solana.com', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [addr] }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { result?: { value?: number } };
+      if (typeof data.result?.value !== 'number') return null;
+      return Number((data.result.value / 1e9).toFixed(6));
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export async function fetchCoinGeckoBatch(
@@ -109,7 +184,7 @@ export async function fetchCoinGeckoBatch(
     const uniqueIds = [...new Set(ids)].join(',');
     const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&ids=${encodeURIComponent(uniqueIds)}&sparkline=true&price_change_percentage=24h`;
     const res = await fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'finary-local/1.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'aureo-wealth/1.0' },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return out;
@@ -126,7 +201,6 @@ export async function fetchCoinGeckoBatch(
       const pct24 = row.price_change_percentage_24h ?? 0;
       const prevCloseEur = pct24 !== -100 ? row.current_price / (1 + pct24 / 100) : row.current_price;
       const rawSpark = row.sparkline_in_7d?.price ?? [];
-      // Downsample 168 hourly points to ~14 points for clean mini sparklines
       const step = Math.max(1, Math.floor(rawSpark.length / 14));
       const sparkline: number[] = [];
       for (let i = 0; i < rawSpark.length; i += step) {
@@ -142,7 +216,7 @@ export async function fetchCoinGeckoBatch(
       };
     }
   } catch {
-    // Graceful fallback if rate-limited or offline
+    // Graceful fallback
   }
   return out;
 }
@@ -153,7 +227,6 @@ export async function searchMarketInstruments(query: string): Promise<MarketSear
   const results: MarketSearchResult[] = [];
 
   await Promise.all([
-    // Yahoo Finance Search
     (async () => {
       try {
         const res = await fetch(
@@ -187,7 +260,6 @@ export async function searchMarketInstruments(query: string): Promise<MarketSear
         // Ignore
       }
     })(),
-    // CoinGecko Search
     (async () => {
       try {
         const res = await fetch(
@@ -269,18 +341,20 @@ export function recalculateAccountBalancesAndSnapshot(): {
     .reduce((sum, a) => sum + a.quantity * a.buy_price, 0);
 
   const netWorth = grossWorth - liabilities;
-  const today = new Date().toISOString().slice(0, 10);
-  execute(
-    `INSERT OR REPLACE INTO snapshots (date, gross_worth, net_worth, financial_worth, invested_amount)
-     VALUES (?, ?, ?, ?, ?)`,
-    [
-      today,
-      Math.round(grossWorth),
-      Math.round(netWorth),
-      Math.round(financialWorth),
-      Math.round(investedAmount),
-    ]
-  );
+  if (grossWorth > 0 || liabilities > 0) {
+    const today = new Date().toISOString().slice(0, 10);
+    execute(
+      `INSERT OR REPLACE INTO snapshots (date, gross_worth, net_worth, financial_worth, invested_amount)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        today,
+        Math.round(grossWorth),
+        Math.round(netWorth),
+        Math.round(financialWorth),
+        Math.round(investedAmount),
+      ]
+    );
+  }
 
   return {
     grossWorth: Number(grossWorth.toFixed(2)),
@@ -299,8 +373,8 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
 }> {
   const started = Date.now();
   const now = new Date().toISOString();
-  const assets = queryAll<Asset & { sparkline_json?: string }>(
-    'SELECT * FROM assets WHERE ticker IS NOT NULL OR coingecko_id IS NOT NULL'
+  const assets = queryAll<Asset & { sparkline_json?: string; wallet_address?: string; wallet_chain?: 'btc' | 'eth' | 'sol' }>(
+    'SELECT * FROM assets WHERE ticker IS NOT NULL OR coingecko_id IS NOT NULL OR wallet_address IS NOT NULL'
   );
 
   const fxRates = await fetchFxRatesToEur();
@@ -313,7 +387,19 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
   let failed = 0;
   const updatedNames: string[] = [];
 
-  // Process crypto assets
+  // 1. Sync On-Chain Crypto Wallets if wallet_address is set
+  await Promise.all(
+    assets
+      .filter((a) => a.wallet_address && a.wallet_chain)
+      .map(async (asset) => {
+        const bal = await fetchOnChainBalance(asset.wallet_chain!, asset.wallet_address!);
+        if (bal !== null) {
+          execute('UPDATE assets SET quantity = ?, last_refreshed_at = ? WHERE id = ?', [bal, now, asset.id]);
+        }
+      })
+  );
+
+  // 2. Sync Crypto Market Prices
   for (const asset of assets) {
     if (asset.coingecko_id) {
       const q = cryptoQuotes[asset.coingecko_id];
@@ -331,7 +417,7 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
     }
   }
 
-  // Process Yahoo Finance stocks / ETFs / metals
+  // 3. Sync Yahoo Finance Stocks / ETFs / Metals + Real Dividend Events
   const equityAssets = assets.filter((a) => !a.coingecko_id && a.ticker);
   await Promise.all(
     equityAssets.map(async (asset) => {
@@ -345,10 +431,25 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
       const priceEur = Number((q.price * fx).toFixed(4));
       const prevEur = Number((q.previousClose * fx).toFixed(4));
       const sparkEur = q.sparkline.map((v) => Number((v * fx).toFixed(2)));
+      const divYield =
+        q.dividendYieldPct !== null && (asset.annual_dividend_yield === 0 || q.dividendYieldPct > 0)
+          ? q.dividendYieldPct
+          : asset.annual_dividend_yield;
+
       execute(
         `UPDATE assets SET current_price = ?, currency = ?, price_eur = ?, previous_close_eur = ?,
-         sparkline_json = ?, last_refreshed_at = ? WHERE id = ?`,
-        [Number(q.price.toFixed(4)), q.currency, priceEur, prevEur, JSON.stringify(sparkEur), now, asset.id]
+         annual_dividend_yield = ?, dividend_months_json = ?, sparkline_json = ?, last_refreshed_at = ? WHERE id = ?`,
+        [
+          Number(q.price.toFixed(4)),
+          q.currency,
+          priceEur,
+          prevEur,
+          divYield,
+          JSON.stringify(q.dividendMonths),
+          JSON.stringify(sparkEur),
+          now,
+          asset.id,
+        ]
       );
       updated++;
       updatedNames.push(asset.ticker);
@@ -363,7 +464,7 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
   const details =
     updated > 0
       ? `${updated} actif(s) actualisés (${updatedNames.slice(0, 6).join(', ')}${updatedNames.length > 6 ? '…' : ''})${failed > 0 ? `, ${failed} échec(s)` : ''}`
-      : 'Aucun cours distant joignable (mode hors-ligne ou tickers manuels)';
+      : 'Aucun cours distant à actualiser';
 
   execute(
     `INSERT INTO sync_logs (source, status, details, items_updated, duration_ms)
@@ -372,9 +473,7 @@ export async function refreshAllMarketData(sourceLabel = 'Actualisation manuelle
   );
   persistDatabase();
 
-  // Check if a quote exists check
-  const hasAny = queryOne<{ c: number }>('SELECT COUNT(*) as c FROM assets');
-  void hasAny;
+  void queryOne;
 
   return { updated, failed, durationMs, fxRates, details };
 }

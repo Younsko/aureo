@@ -36,9 +36,15 @@ const INSTITUTION_PRESETS: { name: string; defaultCat: AssetCategory; label: str
   { name: 'Revolut', defaultCat: 'checking', label: 'Revolut', color: '#60A5FA' },
   { name: 'BoursoBank', defaultCat: 'checking', label: 'BoursoBank', color: '#EC4899' },
   { name: 'Fortuneo', defaultCat: 'pea', label: 'Fortuneo (PEA)', color: '#34D399' },
+  { name: 'Bourse Direct', defaultCat: 'pea', label: 'Bourse Direct', color: '#22C55E' },
   { name: 'Degiro', defaultCat: 'cto', label: 'Degiro', color: '#38BDF8' },
-  { name: 'Kraken / Binance', defaultCat: 'crypto', label: 'Kraken / Binance', color: '#FB923C' },
-  { name: 'Ledger', defaultCat: 'crypto', label: 'Ledger', color: '#A78BFA' },
+  { name: 'Trading 212', defaultCat: 'cto', label: 'Trading 212', color: '#0EA5E9' },
+  { name: 'Scalable Capital', defaultCat: 'cto', label: 'Scalable', color: '#A855F7' },
+  { name: 'Binance / Kraken', defaultCat: 'crypto', label: 'Binance / Kraken', color: '#FB923C' },
+  { name: 'Ledger / MetaMask', defaultCat: 'crypto', label: 'Wallet On-Chain', color: '#F59E0B' },
+  { name: 'Wise / N26', defaultCat: 'checking', label: 'Wise / N26', color: '#2DD4BF' },
+  { name: 'Linxea', defaultCat: 'assurance_vie', label: 'Linxea (AV)', color: '#F472B6' },
+  { name: 'Amundi EE (PEE)', defaultCat: 'other', label: 'PEE / PERCO', color: '#94A3B8' },
 ];
 
 const WEALTH_TILES: { category: AssetCategory; icon: React.ReactNode }[] = [
@@ -78,6 +84,8 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   const [currency, setCurrency] = useState('EUR');
   const [dividendYield, setDividendYield] = useState('0');
   const [feePct, setFeePct] = useState('0');
+  const [walletChain, setWalletChain] = useState<'' | 'btc' | 'eth' | 'sol'>('');
+  const [walletAddress, setWalletAddress] = useState('');
   const [positionsCsv, setPositionsCsv] = useState('');
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<MarketSearchResult[]>([]);
@@ -142,6 +150,8 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
     setBuyPrice('');
     setCurrentPrice('');
     setPositionsCsv('');
+    setWalletChain('');
+    setWalletAddress('');
     setSearchQ('');
     setSearchResults([]);
   }, [selectedCat, accounts, initialInstitution]);
@@ -235,6 +245,8 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
             currency,
             annual_dividend_yield: Number(dividendYield) || 0,
             annual_fee_pct: Number(feePct) || 0,
+            wallet_chain: walletChain || null,
+            wallet_address: walletAddress.trim() || null,
             auto_fetch: true,
           }),
         });
@@ -583,6 +595,48 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                         placeholder="Auto si ticker/crypto live"
                       />
                     </div>
+                  )}
+
+                  {selectedCat === 'crypto' && (
+                    <>
+                      <div className="field">
+                        <label htmlFor="wallet-chain">Sync Wallet On-Chain (gratuit)</label>
+                        <select
+                          id="wallet-chain"
+                          value={walletChain}
+                          onChange={(e) => {
+                            const c = e.target.value as '' | 'btc' | 'eth' | 'sol';
+                            setWalletChain(c);
+                            if (c === 'btc' && !coingeckoId) {
+                              setCoingeckoId('bitcoin');
+                              if (!assetName) setAssetName('Bitcoin Wallet');
+                            } else if (c === 'eth' && !coingeckoId) {
+                              setCoingeckoId('ethereum');
+                              if (!assetName) setAssetName('Ethereum Wallet');
+                            } else if (c === 'sol' && !coingeckoId) {
+                              setCoingeckoId('solana');
+                              if (!assetName) setAssetName('Solana Wallet');
+                            }
+                          }}
+                        >
+                          <option value="">Saisie manuelle (quantité)</option>
+                          <option value="btc">Bitcoin (bc1 / 1 / 3...)</option>
+                          <option value="eth">Ethereum (0x...)</option>
+                          <option value="sol">Solana</option>
+                        </select>
+                      </div>
+                      {walletChain && (
+                        <div className="field">
+                          <label htmlFor="wallet-addr">Adresse publique du Wallet</label>
+                          <input
+                            id="wallet-addr"
+                            value={walletAddress}
+                            onChange={(e) => setWalletAddress(e.target.value)}
+                            placeholder="Colle ton adresse publique (lecture seule)"
+                          />
+                        </div>
+                      )}
+                    </>
                   )}
 
                   {supportsLiveTicker && (

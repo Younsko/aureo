@@ -205,6 +205,51 @@ export function parseBankCsv(csvText: string): ParsedCsvTransaction[] {
   return parsed;
 }
 
+export function parseOfxTransactions(ofxText: string): ParsedCsvTransaction[] {
+  const rules = queryAll<CategorizationRule>('SELECT * FROM categorization_rules');
+  const blocks = ofxText.split(/<STMTTRN>/i).slice(1);
+  const parsed: ParsedCsvTransaction[] = [];
+
+  for (const block of blocks) {
+    const dtMatch = block.match(/<DTPOSTED>(\d{8})/i);
+    const amtMatch = block.match(/<TRNAMT>([-+]?\d+(?:[.,]\d+)?)/i);
+    const nameMatch = block.match(/<NAME>([^\r\n<]+)/i) || block.match(/<MEMO>([^\r\n<]+)/i);
+    if (!dtMatch || !amtMatch) continue;
+
+    const rawDt = dtMatch[1];
+    const date = `${rawDt.slice(0, 4)}-${rawDt.slice(4, 6)}-${rawDt.slice(6, 8)}`;
+    const amount = parseNumber(amtMatch[1]);
+    if (amount === 0) continue;
+
+    const label = (nameMatch?.[1] || 'Opération OFX').trim();
+    const { category, type } = categorizeByRules(label, amount, rules);
+    const hash = crypto
+      .createHash('sha256')
+      .update(`${date}|${amount.toFixed(2)}|OFX|${label}`)
+      .digest('hex')
+      .slice(0, 24);
+
+    parsed.push({
+      date,
+      label,
+      merchant: label.split(/\s+/).slice(0, 3).join(' '),
+      amount: Number(amount.toFixed(2)),
+      currency: 'EUR',
+      type,
+      category,
+      external_hash: hash,
+    });
+  }
+  return parsed;
+}
+
+export function parseBankStatement(rawText: string): ParsedCsvTransaction[] {
+  if (/<OFX>|<STMTTRN>/i.test(rawText)) {
+    return parseOfxTransactions(rawText);
+  }
+  return parseBankCsv(rawText);
+}
+
 /**
  * Parses Broker Open Positions CSV:
  * 1. Interactive Brokers (IBKR) Activity Statement CSV (`Open Positions,Data,Summary,Stocks,USD,AAPL,10,1,180.5,...`)

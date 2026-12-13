@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, X } from 'lucide-react';
+import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, Upload, X } from 'lucide-react';
 import type { AppSettings, SyncLog } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 
@@ -37,6 +37,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [logs, setLogs] = useState<SyncLog[]>([]);
   const [copied, setCopied] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [restoreMsg, setRestoreMsg] = useState('');
 
   useEffect(() => {
     const d = dialogRef.current;
@@ -80,6 +81,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await navigator.clipboard.writeText(txt).catch(() => {});
     setCopied(txt);
     setTimeout(() => setCopied(''), 1800);
+  };
+
+  const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+      const res = await apiFetch<{ ok: boolean; accounts: number }>('/api/restore', {
+        method: 'POST',
+        body: JSON.stringify(json),
+      });
+      setRestoreMsg(`Sauvegarde restaurée (${res.accounts} comptes).`);
+      onUpdated();
+    } catch (err) {
+      setRestoreMsg(err instanceof Error ? err.message : 'Fichier JSON invalide');
+    }
   };
 
   return (
@@ -134,8 +152,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ))}
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            <Smartphone size={14} /> Compatible PWA Tel + PC avec interface tactile adaptative
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Smartphone size={14} /> Compatible PWA Tel + PC avec interface tactile adaptative
+            </div>
+            <div>
+              Astuce HTTPS & PWA iOS/Android partout : exécute{' '}
+              <code style={{ color: 'var(--gold)' }}>tailscale serve --bg 3000</code> sur ce PC et lance{' '}
+              <code style={{ color: 'var(--gold)' }}>install-autostart.ps1</code> pour qu’Aureo tourne même après redémarrage.
+            </div>
           </div>
         </section>
 
@@ -190,6 +215,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <a href="/api/backup" className="btn-secondary" style={{ textDecoration: 'none' }}>
                 <Download size={14} /> Exporter JSON
               </a>
+              <label className="btn-secondary" style={{ cursor: 'pointer' }}>
+                <Upload size={14} /> Restaurer JSON
+                <input type="file" accept=".json" hidden onChange={handleRestoreBackup} />
+              </label>
               <button
                 type="button"
                 className="btn-secondary"
@@ -206,6 +235,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Enregistrer
             </button>
           </div>
+          {restoreMsg && <div style={{ fontSize: '0.82rem', color: 'var(--green)' }}>{restoreMsg}</div>}
         </form>
 
         <section>

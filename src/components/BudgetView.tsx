@@ -1020,7 +1020,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
         <div className="dialog-body">
           <form onSubmit={handleImportCsv} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              Compatible BoursoBank, Fortuneo, Revolut, Trade Republic, N26, BNP, Crédit Agricole (séparateur `;` ou `,`, dates FR/ISO). Les doublons sont ignorés automatiquement et les catégories sont détectées par mots-clés.
+              Compatible BoursoBank, Fortuneo, Revolut, Trade Republic, N26, BNP, Crédit Agricole, Wise (CSV `;` ou `,`, dates FR/ISO, et fichiers <strong>.OFX</strong>). Les doublons sont ignorés automatiquement et les catégories sont détectées par mots-clés.
             </p>
             <div className="form-grid">
               <div className="field">
@@ -1034,8 +1034,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="csv-file">Fichier CSV</label>
-                <input id="csv-file" type="file" accept=".csv,.txt" onChange={handleFileUpload} />
+                <label htmlFor="csv-file">Fichier CSV / OFX</label>
+                <input id="csv-file" type="file" accept=".csv,.txt,.ofx,.qif" onChange={handleFileUpload} />
               </div>
               <div className="field full">
                 <label htmlFor="csv-raw">Ou collez votre CSV ici</label>

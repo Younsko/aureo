@@ -40,6 +40,9 @@ export interface Asset {
   previous_close_eur: number;
   annual_dividend_yield: number;
   annual_fee_pct: number;
+  dividend_months?: number[];
+  wallet_address?: string | null;
+  wallet_chain?: 'btc' | 'eth' | 'sol' | null;
   sparkline: number[];
   last_refreshed_at: string | null;
   created_at: string;

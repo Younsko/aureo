@@ -29,9 +29,25 @@ export async function initDatabase(): Promise<Database> {
   }
 
   createSchema(dbInstance);
+  migrateSchema(dbInstance);
   ensureDefaults(dbInstance);
   persistDatabase();
   return dbInstance;
+}
+
+function migrateSchema(db: Database): void {
+  const migrations = [
+    "ALTER TABLE assets ADD COLUMN dividend_months_json TEXT NOT NULL DEFAULT '[]'",
+    'ALTER TABLE assets ADD COLUMN wallet_address TEXT',
+    'ALTER TABLE assets ADD COLUMN wallet_chain TEXT',
+  ];
+  for (const sql of migrations) {
+    try {
+      db.run(sql);
+    } catch {
+      // Column already exists
+    }
+  }
 }
 
 export function getDb(): Database {
@@ -110,6 +126,9 @@ function createSchema(db: Database): void {
       previous_close_eur REAL NOT NULL DEFAULT 0,
       annual_dividend_yield REAL NOT NULL DEFAULT 0,
       annual_fee_pct REAL NOT NULL DEFAULT 0,
+      dividend_months_json TEXT NOT NULL DEFAULT '[]',
+      wallet_address TEXT,
+      wallet_chain TEXT,
       sparkline_json TEXT NOT NULL DEFAULT '[]',
       last_refreshed_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),

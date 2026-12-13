@@ -19,7 +19,7 @@ import {
   refreshAllMarketData,
   searchMarketInstruments,
 } from './marketData.ts';
-import { parseBankCsv, parseBrokerPositionsCsv } from './csvImport.ts';
+import { parseBankStatement, parseBrokerPositionsCsv } from './csvImport.ts';
 import type {
   Account,
   AppSettings,
@@ -405,7 +405,7 @@ export async function createApp(): Promise<Express> {
   });
 
   app.get('/api/assets', (_req, res) => {
-    const rows = queryAll<Asset & { sparkline_json: string; account_name: string }>(
+    const rows = queryAll<Asset & { sparkline_json: string; dividend_months_json?: string; account_name: string }>(
       `SELECT a.*, acc.name as account_name
        FROM assets a
        JOIN accounts acc ON acc.id = a.account_id
@@ -415,6 +415,7 @@ export async function createApp(): Promise<Express> {
       rows.map((r) => ({
         ...r,
         sparkline: JSON.parse(r.sparkline_json || '[]') as number[],
+        dividend_months: JSON.parse(r.dividend_months_json || '[]') as number[],
       }))
     );
   });
@@ -435,8 +436,8 @@ export async function createApp(): Promise<Express> {
       `INSERT INTO assets (
         account_id, name, ticker, isin, coingecko_id, category, quantity, buy_price,
         current_price, currency, price_eur, previous_close_eur, annual_dividend_yield,
-        annual_fee_pct, sparkline_json, last_refreshed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        annual_fee_pct, wallet_address, wallet_chain, sparkline_json, last_refreshed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         Number(body.account_id),
         body.name.trim(),
@@ -452,12 +453,14 @@ export async function createApp(): Promise<Express> {
         currentPrice,
         Number(body.annual_dividend_yield) || 0,
         Number(body.annual_fee_pct) || 0,
+        body.wallet_address ? body.wallet_address.trim() : null,
+        body.wallet_chain || null,
         JSON.stringify(sparkline),
         new Date().toISOString(),
       ]
     );
 
-    if (body.auto_fetch !== false && (body.ticker || body.coingecko_id)) {
+    if (body.auto_fetch !== false && (body.ticker || body.coingecko_id || body.wallet_address)) {
       await refreshAllMarketData('Ajout actif');
     } else {
       recalculateAccountBalancesAndSnapshot();
@@ -796,7 +799,7 @@ export async function createApp(): Promise<Express> {
       res.status(400).json({ error: 'Compte et contenu CSV requis' });
       return;
     }
-    const parsed = parseBankCsv(csv);
+    const parsed = parseBankStatement(csv);
     const hasForeignCcy = parsed.some((p) => p.currency !== 'EUR');
     const fxRates = hasForeignCcy ? await fetchFxRatesToEur() : { EUR: 1 };
 
@@ -908,21 +911,43 @@ export async function createApp(): Promise<Express> {
   });
 
   app.get('/api/analytics', (_req, res) => {
-    const assets = queryAll<Asset>('SELECT * FROM assets WHERE category != ?', ['loan']);
+    const accounts = queryAll<Account>('SELECT * FROM accounts');
+    const assets = queryAll<Asset & { dividend_months_json?: string }>('SELECT * FROM assets WHERE category != ?', [
+      'loan',
+    ]);
+
     let annualDividends = 0;
     let annualFees = 0;
+    let totalCost = 0;
     const currencyTotals = new Map<string, number>();
-    const dividendAssets: { name: string; ticker: string | null; annualDividend: number; yieldPct: number }[] = [];
+    const dividendAssets: {
+      name: string;
+      ticker: string | null;
+      annualDividend: number;
+      yieldPct: number;
+      months: number[];
+    }[] = [];
     const feeAssets: { name: string; annualFee: number; feePct: number; value: number }[] = [];
 
     for (const a of assets) {
       const value = a.quantity * a.price_eur;
+      const cost = a.quantity * a.buy_price;
+      totalCost += cost;
       const div = value * ((a.annual_dividend_yield || 0) / 100);
       const fee = value * ((a.annual_fee_pct || 0) / 100);
       annualDividends += div;
       annualFees += fee;
-
       currencyTotals.set(a.currency, (currencyTotals.get(a.currency) ?? 0) + value);
+
+      const parsedMonths = JSON.parse(a.dividend_months_json || '[]') as number[];
+      const months =
+        parsedMonths.length > 0
+          ? parsedMonths
+          : a.category === 'savings' || a.category === 'assurance_vie'
+            ? [12]
+            : div > 0
+              ? [3, 6, 9, 12]
+              : [];
 
       if (div > 0) {
         dividendAssets.push({
@@ -930,6 +955,7 @@ export async function createApp(): Promise<Express> {
           ticker: a.ticker,
           annualDividend: Number(div.toFixed(2)),
           yieldPct: a.annual_dividend_yield,
+          months,
         });
       }
       if (fee > 0) {
@@ -942,7 +968,85 @@ export async function createApp(): Promise<Express> {
       }
     }
 
+    // Build 12-month upcoming dividend projection starting next month
+    const monthNames = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
+    const now = new Date();
+    const upcomingDividends12m = Array.from({ length: 12 }, (_, idx) => {
+      const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + idx, 15));
+      const mNum = dt.getUTCMonth() + 1;
+      let amount = 0;
+      const sources: string[] = [];
+      for (const da of dividendAssets) {
+        if (da.months.includes(mNum)) {
+          const slice = da.annualDividend / da.months.length;
+          amount += slice;
+          sources.push(`${da.ticker || da.name} (${slice.toFixed(0)} €)`);
+        }
+      }
+      return {
+        monthIndex: mNum,
+        label: `${monthNames[mNum - 1]} ${String(dt.getUTCFullYear()).slice(2)}`,
+        amount: Number(amount.toFixed(2)),
+        sources,
+      };
+    });
+
     const totalAssetsValue = assets.reduce((s, a) => s + a.quantity * a.price_eur, 0);
+    const avgFeePct = totalAssetsValue > 0 ? (annualFees / totalAssetsValue) * 100 : 0;
+    // Compounded fee drag over 10y & 20y at 7% gross return
+    const gross10 = totalAssetsValue * Math.pow(1.07, 10);
+    const net10 = totalAssetsValue * Math.pow(1 + Math.max(0, 0.07 - avgFeePct / 100), 10);
+    const gross20 = totalAssetsValue * Math.pow(1.07, 20);
+    const net20 = totalAssetsValue * Math.pow(1 + Math.max(0, 0.07 - avgFeePct / 100), 20);
+
+    // Cashflow averages & Emergency Fund (Épargne de précaution)
+    const monthlyTx = queryAll<{ ym: string; inflow: number; outflow: number; essentialOutflow: number }>(
+      `SELECT substr(date, 1, 7) as ym,
+              SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as inflow,
+              SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END) as outflow,
+              SUM(CASE WHEN amount < 0 AND category NOT IN ('Investissements', 'Virements') THEN ABS(amount) ELSE 0 END) as essentialOutflow
+       FROM transactions
+       GROUP BY substr(date, 1, 7)
+       ORDER BY ym DESC
+       LIMIT 3`
+    );
+
+    const avgMonthlyInflow =
+      monthlyTx.length > 0 ? monthlyTx.reduce((s, r) => s + r.inflow, 0) / monthlyTx.length : 0;
+    const avgMonthlyOutflow =
+      monthlyTx.length > 0 ? monthlyTx.reduce((s, r) => s + r.outflow, 0) / monthlyTx.length : 0;
+    const avgEssentialOutflow =
+      monthlyTx.length > 0 ? monthlyTx.reduce((s, r) => s + r.essentialOutflow, 0) / monthlyTx.length : 0;
+    const avgMonthlySavings = avgMonthlyInflow - avgMonthlyOutflow;
+    const savingsRatePct = avgMonthlyInflow > 0 ? (avgMonthlySavings / avgMonthlyInflow) * 100 : 0;
+
+    const liquidCash = accounts
+      .filter((a) => !a.is_liability && (a.category === 'checking' || a.category === 'savings'))
+      .reduce((s, a) => s + a.balance, 0);
+
+    const burnBasis = avgEssentialOutflow > 0 ? avgEssentialOutflow : 1800;
+    const monthsCovered = burnBasis > 0 ? liquidCash / burnBasis : 0;
+
+    // Asset class allocation breakdown
+    const grossWorth = accounts.filter((a) => !a.is_liability).reduce((s, a) => s + a.balance, 0);
+    const liabilities = accounts.filter((a) => a.is_liability).reduce((s, a) => s + a.balance, 0);
+    const catTotals = new Map<AssetCategory, number>();
+    for (const a of accounts) {
+      if (a.is_liability) continue;
+      catTotals.set(a.category, (catTotals.get(a.category) ?? 0) + a.balance);
+    }
+
+    // Diversification & Wealth Health Score (0-100)
+    const activeCats = [...catTotals.values()].filter((v) => v > 0).length;
+    const maxCatShare =
+      grossWorth > 0 ? Math.max(...[...catTotals.values()].map((v) => v / grossWorth), 0) : 1;
+    const emergencyPts = Math.min(30, Math.round((monthsCovered / 6) * 30));
+    const diversificationPts = Math.min(30, activeCats * 6 + (maxCatShare < 0.5 ? 10 : 0));
+    const feePts = avgFeePct <= 0.3 ? 20 : avgFeePct <= 0.8 ? 14 : 6;
+    const ltv = grossWorth > 0 ? liabilities / grossWorth : 0;
+    const debtPts = ltv <= 0.35 ? 20 : ltv <= 0.65 ? 12 : 5;
+    const wealthScore = grossWorth === 0 ? 0 : Math.min(100, emergencyPts + diversificationPts + feePts + debtPts);
+
     const currencies = [...currencyTotals.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([currency, value]) => ({
@@ -954,12 +1058,122 @@ export async function createApp(): Promise<Express> {
     res.json({
       annualDividends: Number(annualDividends.toFixed(2)),
       monthlyDividends: Number((annualDividends / 12).toFixed(2)),
+      currentYieldPct: totalAssetsValue > 0 ? Number(((annualDividends / totalAssetsValue) * 100).toFixed(2)) : 0,
+      yieldOnCostPct: totalCost > 0 ? Number(((annualDividends / totalCost) * 100).toFixed(2)) : 0,
+      upcomingDividends12m,
       annualFees: Number(annualFees.toFixed(2)),
-      avgFeePct: totalAssetsValue > 0 ? Number(((annualFees / totalAssetsValue) * 100).toFixed(2)) : 0,
+      avgFeePct: Number(avgFeePct.toFixed(2)),
+      feeImpact10y: Number((gross10 - net10).toFixed(0)),
+      feeImpact20y: Number((gross20 - net20).toFixed(0)),
       dividendAssets: dividendAssets.sort((a, b) => b.annualDividend - a.annualDividend),
       feeAssets: feeAssets.sort((a, b) => b.annualFee - a.annualFee),
       currencies,
+      emergencyFund: {
+        liquidCash: Number(liquidCash.toFixed(2)),
+        avgMonthlyEssentialOutflow: Number(avgEssentialOutflow.toFixed(2)),
+        monthsCovered: Number(monthsCovered.toFixed(1)),
+        recommendedMin: Math.round(burnBasis * 3),
+        recommendedTarget: Math.round(burnBasis * 6),
+        hasRealCashflowData: avgEssentialOutflow > 0,
+      },
+      cashflowStats: {
+        avgMonthlyInflow: Number(avgMonthlyInflow.toFixed(2)),
+        avgMonthlyOutflow: Number(avgMonthlyOutflow.toFixed(2)),
+        avgMonthlySavings: Number(avgMonthlySavings.toFixed(2)),
+        savingsRatePct: Number(savingsRatePct.toFixed(1)),
+      },
+      allocationByCategory: [...catTotals.entries()].map(([category, value]) => ({
+        category,
+        label: CATEGORY_LABELS[category]?.label ?? category,
+        value: Number(value.toFixed(2)),
+        pct: grossWorth > 0 ? Number(((value / grossWorth) * 100).toFixed(1)) : 0,
+      })),
+      wealthScore: {
+        total: wealthScore,
+        emergencyPts,
+        diversificationPts,
+        feePts,
+        debtPts,
+      },
     });
+  });
+
+  app.post('/api/restore', (req, res) => {
+    const body = req.body as {
+      accounts?: Record<string, unknown>[];
+      assets?: Record<string, unknown>[];
+      transactions?: Record<string, unknown>[];
+      recurring_rules?: Record<string, unknown>[];
+    };
+    if (!Array.isArray(body.accounts)) {
+      res.status(400).json({ error: 'Format de sauvegarde JSON invalide' });
+      return;
+    }
+    const db = getDb();
+    db.run('DELETE FROM transactions; DELETE FROM recurring_rules; DELETE FROM assets; DELETE FROM accounts;');
+    for (const a of body.accounts) {
+      db.run(
+        `INSERT INTO accounts (id, name, institution, category, currency, balance, is_liability, color, last_synced_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Number(a.id),
+          String(a.name || ''),
+          String(a.institution || ''),
+          String(a.category || 'other'),
+          String(a.currency || 'EUR'),
+          Number(a.balance || 0),
+          Number(a.is_liability || 0),
+          String(a.color || '#E8C082'),
+          a.last_synced_at ? String(a.last_synced_at) : null,
+        ]
+      );
+    }
+    for (const s of body.assets ?? []) {
+      db.run(
+        `INSERT INTO assets (id, account_id, name, ticker, isin, coingecko_id, category, quantity, buy_price, current_price, currency, price_eur, previous_close_eur, annual_dividend_yield, annual_fee_pct, sparkline_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Number(s.id),
+          Number(s.account_id),
+          String(s.name || ''),
+          s.ticker ? String(s.ticker) : null,
+          s.isin ? String(s.isin) : null,
+          s.coingecko_id ? String(s.coingecko_id) : null,
+          String(s.category || 'other'),
+          Number(s.quantity || 1),
+          Number(s.buy_price || 0),
+          Number(s.current_price || 0),
+          String(s.currency || 'EUR'),
+          Number(s.price_eur || 0),
+          Number(s.previous_close_eur || 0),
+          Number(s.annual_dividend_yield || 0),
+          Number(s.annual_fee_pct || 0),
+          String(s.sparkline_json || '[]'),
+        ]
+      );
+    }
+    for (const t of body.transactions ?? []) {
+      db.run(
+        `INSERT INTO transactions (id, account_id, date, label, merchant, amount, type, category, note, is_recurring, external_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Number(t.id),
+          Number(t.account_id),
+          String(t.date || ''),
+          String(t.label || ''),
+          String(t.merchant || ''),
+          Number(t.amount || 0),
+          String(t.type || 'outflow'),
+          String(t.category || 'Autres'),
+          String(t.note || ''),
+          Number(t.is_recurring || 0),
+          t.external_hash ? String(t.external_hash) : null,
+        ]
+      );
+    }
+    recalculateAccountBalancesAndSnapshot();
+    persistDatabase();
+    res.json({ ok: true, accounts: body.accounts.length });
   });
 
   app.get('/api/settings', (_req, res) => {

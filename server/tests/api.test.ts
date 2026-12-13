@@ -10,7 +10,7 @@ process.env.AUREO_DB_PATH = tmpDb;
 const { initDatabase } = await import('../db.ts');
 await initDatabase();
 const { createApp } = await import('../index.ts');
-const { parseBankCsv, parseBrokerPositionsCsv } = await import('../csvImport.ts');
+const { parseBankCsv, parseBankStatement, parseBrokerPositionsCsv } = await import('../csvImport.ts');
 
 test('parseBankCsv parses French & Revolut CSVs accurately', () => {
   const sample = [
@@ -100,6 +100,25 @@ test('API starts completely empty with 0 demo data and supports real account + C
     const imp2Json = (await imp2.json()) as { inserted: number; skipped: number };
     assert.equal(imp2Json.inserted, 0);
     assert.equal(imp2Json.skipped, 1);
+
+    // Verify OFX statement parsing
+    const ofxSample = `<OFX><BANKMSGSRSV1><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260318<TRNAMT>-62.40<NAME>CARREFOUR MARKET</STMTTRN></BANKMSGSRSV1></OFX>`;
+    const ofxRows = parseBankStatement(ofxSample);
+    assert.equal(ofxRows.length, 1);
+    assert.equal(ofxRows[0].date, '2026-03-18');
+    assert.equal(ofxRows[0].amount, -62.4);
+
+    // Verify analytics endpoint (emergency fund, dividends 12m, wealth score, fee impact)
+    const anaRes = await fetch(`${base}/api/analytics`);
+    assert.equal(anaRes.status, 200);
+    const ana = (await anaRes.json()) as {
+      upcomingDividends12m: unknown[];
+      emergencyFund: { liquidCash: number; monthsCovered: number };
+      wealthScore: { total: number };
+    };
+    assert.equal(ana.upcomingDividends12m.length, 12);
+    assert.equal(ana.emergencyFund.liquidCash, 1500);
+    assert.ok(ana.wealthScore.total >= 0);
   } finally {
     server.close();
     if (fs.existsSync(tmpDb)) fs.unlinkSync(tmpDb);
