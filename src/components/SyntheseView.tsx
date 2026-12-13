@@ -1,13 +1,12 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, PieChart, BarChart3, ArrowUpRight, Plus, TrendingUp, CreditCard } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, PieChart, BarChart3, ArrowUpRight, Plus } from 'lucide-react';
 import type { AssetCategory, DashboardSummary } from '../../shared/types';
 import type { ResolvedTheme } from '../utils/theme';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur, formatSplitMoney } from '../utils/format';
 import { AureoSelect } from './AureoSelect';
+import { BrandLogo } from './BrandLogo';
 import { DonutChart, MiniSparkline, PatrimoineAreaChart } from './Charts';
 import { VisualSlot } from './VisualSlot';
-
-const AureoCard3D = lazy(() => import('./AureoCard3D'));
 
 interface SyntheseViewProps {
   data: DashboardSummary;
@@ -22,6 +21,15 @@ interface SyntheseViewProps {
 }
 
 const RANGES = ['1J', '7J', '1M', '1A', 'YTD', 'TOUT'] as const;
+
+const QUICK_BROKERS: { label: string; institution: string; category: AssetCategory }[] = [
+  { label: 'Interactive Brokers', institution: 'Interactive Brokers', category: 'cto' },
+  { label: 'Trade Republic', institution: 'Trade Republic', category: 'cto' },
+  { label: 'Revolut', institution: 'Revolut', category: 'checking' },
+  { label: 'BoursoBank', institution: 'BoursoBank', category: 'checking' },
+  { label: 'Fortuneo', institution: 'Fortuneo', category: 'pea' },
+  { label: 'Binance / Kraken', institution: 'Binance', category: 'crypto' },
+];
 
 export const SyntheseView: React.FC<SyntheseViewProps> = ({
   data,
@@ -58,121 +66,121 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
   const visibleAssets = sortedAssets.slice(carouselOffset, carouselOffset + 5);
 
   if (data.accounts.length === 0) {
+    const isLight = theme === 'light';
     return (
-      <section className="hero-editorial">
-        <VisualSlot slot="empty-portfolio" theme={theme} alt="Aureo patrimoine" />
-        <div className="hero-editorial-grid">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <span
-              style={{
-                alignSelf: 'flex-start',
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: 'rgba(255,255,255,0.14)',
-              }}
-            >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <section className={`hero-editorial ${isLight ? 'is-ivory-light' : ''}`} style={{ minBlockSize: 330 }}>
+          <VisualSlot
+            slot="empty-portfolio"
+            theme={theme}
+            scrim={isLight ? 'light-ivory' : 'dark'}
+            alt="Carte métallique Aureo sur pierre et mousse"
+          />
+          <div className="hero-editorial-content">
+            <span className="brand-badge" style={{ alignSelf: 'flex-start' }}>
               Patrimoine réel · 0,00
             </span>
-            <h1 style={{ fontSize: 'clamp(1.6rem, 2.8vw, 2.25rem)', fontWeight: 700, lineHeight: 1.15 }}>
-              Construis ton patrimoine avec précision.
+            <h1 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.4rem)', fontWeight: 700, lineHeight: 1.12 }}>
+              Pilote tout ton patrimoine au même endroit.
             </h1>
-            <p style={{ margin: 0, color: 'var(--hero-text-muted)', maxWidth: 560, lineHeight: 1.55, fontSize: '0.92rem' }}>
-              Connecte ou importe tes vrais comptes{' '}
-              <strong>Interactive Brokers (IBKR)</strong>, <strong>Trade Republic</strong>, <strong>Revolut</strong>,{' '}
-              <strong>BoursoBank</strong>, PEA, Cryptos ou Immobilier. Zéro donnée factice.
+            <p
+              style={{
+                margin: 0,
+                color: isLight ? '#465249' : 'rgba(244,246,245,0.82)',
+                maxWidth: 520,
+                lineHeight: 1.55,
+                fontSize: '0.94rem',
+              }}
+            >
+              Ajoute ou importe en CSV tes comptes <strong>IBKR</strong>, <strong>Trade Republic</strong>,{' '}
+              <strong>Revolut</strong>, PEA, Cryptos ou Immobilier. Cours mis à jour en direct, cashflow mensuel et zéro donnée factice.
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
               <button type="button" className="btn-gold" onClick={() => onQuickAdd('cto', 'Interactive Brokers')}>
-                <TrendingUp size={15} /> Ajouter IBKR (CTO)
+                <Plus size={16} /> Ajouter mon premier compte
               </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}
-                onClick={() => onQuickAdd('cto', 'Trade Republic')}
-              >
-                <TrendingUp size={15} /> Trade Republic
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}
-                onClick={() => onQuickAdd('checking', 'Revolut')}
-              >
-                <CreditCard size={15} /> Revolut
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}
-                onClick={() => onQuickAdd('pea')}
-              >
-                <Plus size={15} /> Autre compte
+              <button type="button" className="btn-secondary" onClick={() => onNavigate('budget')}>
+                Importer un relevé bancaire
               </button>
             </div>
           </div>
+        </section>
 
-          <Suspense fallback={<div style={{ height: 184 }} />}>
-            <AureoCard3D holderName={data.settings.user_name.toUpperCase()} subtitle="AUREO PRIVATE" />
-          </Suspense>
-        </div>
-      </section>
+        <section className="card">
+          <div className="card-header">
+            <h2 className="card-title">Connexion rapide par établissement</h2>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Saisie live, import CSV / OFX ou Wallet On-Chain
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 12 }}>
+            {QUICK_BROKERS.map((b) => (
+              <button
+                key={b.label}
+                type="button"
+                className="wealth-tile"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => onQuickAdd(b.category, b.institution)}
+              >
+                <BrandLogo name={b.institution} size={34} />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{b.label}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    {CATEGORY_CONFIG[b.category].shortLabel}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
     );
   }
 
   return (
     <>
-      {/* Botanical Emerald & Obsidian Hero Banner + 3D Card */}
       <section className="hero-editorial">
-        <VisualSlot slot="hero-botanical" theme={theme} alt="Fond botanique Aureo" />
-        <div className="hero-editorial-grid">
-          <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--hero-text-muted)', marginBottom: 6, fontWeight: 500 }}>
-              {metric === 'net'
-                ? `Patrimoine net (dettes déduites : ${formatEur(data.totalLiabilities, hideBalances)})`
-                : metric === 'financial'
-                  ? 'Patrimoine financier liquide & investi'
-                  : 'Patrimoine brut total'}
-            </div>
-            <div className="hero-figure tabular">
-              <span>{splitHero.whole}</span>
-              <span className="money-dec">{splitHero.decimals}</span>
-            </div>
-            <div className="delta-row" style={{ marginTop: 10 }}>
-              <span
-                className="tabular"
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: 999,
-                  background: 'rgba(255,255,255,0.14)',
-                  color: '#fff',
-                  fontSize: '0.8rem',
-                }}
-              >
-                {formatSignedEur(data.periodDelta, hideBalances)} ({formatPct(data.periodDeltaPct, hideBalances)}) · {range}
-              </span>
-            </div>
+        <VisualSlot
+          slot="hero-botanical"
+          theme={theme}
+          scrim={theme === 'light' ? 'light-sage' : 'dark'}
+          alt="Fond architectural Aureo"
+        />
+        <div className="hero-editorial-content">
+          <div style={{ fontSize: '0.8rem', color: 'var(--hero-text-muted)', fontWeight: 500 }}>
+            {metric === 'net'
+              ? `Patrimoine net (dettes déduites : ${formatEur(data.totalLiabilities, hideBalances)})`
+              : metric === 'financial'
+                ? 'Patrimoine financier liquide & investi'
+                : 'Patrimoine brut total'}
           </div>
-
-          <Suspense fallback={<div style={{ height: 184 }} />}>
-            <AureoCard3D holderName={data.settings.user_name.toUpperCase()} subtitle="AUREO WEALTH" />
-          </Suspense>
+          <div className="hero-figure tabular">
+            <span>{splitHero.whole}</span>
+            <span className="money-dec">{splitHero.decimals}</span>
+          </div>
+          <div className="delta-row" style={{ marginTop: 4 }}>
+            <span
+              className="tabular"
+              style={{
+                padding: '4px 12px',
+                borderRadius: 999,
+                background: 'rgba(255,255,255,0.16)',
+                backdropFilter: 'blur(8px)',
+                color: '#fff',
+                fontSize: '0.8rem',
+              }}
+            >
+              {formatSignedEur(data.periodDelta, hideBalances)} ({formatPct(data.periodDeltaPct, hideBalances)}) · {range}
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* 3-Column Private-Bank KPI Strip */}
       <div className="kpi-strip-3">
         <button
           type="button"
           className="card"
-          style={{
-            textAlign: 'left',
-            borderColor: metric === 'net' ? 'var(--gold)' : undefined,
-          }}
+          style={{ textAlign: 'left', borderColor: metric === 'net' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('net')}
         >
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine net</div>
@@ -184,10 +192,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
         <button
           type="button"
           className="card"
-          style={{
-            textAlign: 'left',
-            borderColor: metric === 'gross' ? 'var(--gold)' : undefined,
-          }}
+          style={{ textAlign: 'left', borderColor: metric === 'gross' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('gross')}
         >
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine brut</div>
@@ -199,10 +204,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
         <button
           type="button"
           className="card"
-          style={{
-            textAlign: 'left',
-            borderColor: metric === 'financial' ? 'var(--gold)' : undefined,
-          }}
+          style={{ textAlign: 'left', borderColor: metric === 'financial' ? 'var(--emerald)' : undefined }}
           onClick={() => setMetric('financial')}
         >
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Patrimoine financier</div>
@@ -215,17 +217,23 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
       <div className="dashboard-grid">
         <section className="card">
           <div className="card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <AureoSelect
-                ariaLabel="Type de patrimoine"
-                value={metric}
-                onChange={(v) => setMetric(v as 'gross' | 'net' | 'financial')}
-                options={[
-                  { value: 'gross', label: 'Patrimoine brut' },
-                  { value: 'net', label: 'Patrimoine net' },
-                  { value: 'financial', label: 'Patrimoine financier' },
-                ]}
-              />
+            <div className="pill-group" role="group" aria-label="Métrique">
+              {(
+                [
+                  ['gross', 'Brut'],
+                  ['net', 'Net'],
+                  ['financial', 'Financier'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`pill-btn ${metric === id ? 'active' : ''}`}
+                  onClick={() => setMetric(id)}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -336,7 +344,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
                       {formatEur(a.value, hideBalances)} · {a.pct}%
                     </span>
                   </div>
-                  <div style={{ height: 7, borderRadius: 99, background: 'var(--bg-input)', overflow: 'hidden' }}>
+                  <div style={{ height: 7, borderRadius: 99, background: 'var(--bg-surface-soft)', overflow: 'hidden' }}>
                     <div
                       style={{
                         width: `${Math.min(100, a.pct)}%`,
@@ -360,7 +368,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
               Ma performance
             </h2>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Plus-value latente totale:{' '}
+              Plus-value latente :{' '}
               <strong
                 className="tabular"
                 style={{ color: data.totalGain >= 0 ? 'var(--green)' : 'var(--red)' }}
@@ -438,23 +446,7 @@ export const SyntheseView: React.FC<SyntheseViewProps> = ({
               return (
                 <div key={asset.id} className="perf-card">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: '50%',
-                        background: `${cfg?.color || '#E2BE7F'}22`,
-                        border: `1px solid ${cfg?.color || '#E2BE7F'}55`,
-                        display: 'grid',
-                        placeItems: 'center',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        color: cfg?.color || '#E2BE7F',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {(asset.ticker || asset.name).slice(0, 3).toUpperCase()}
-                    </div>
+                    <BrandLogo name={asset.ticker || asset.name} size={34} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                         <span

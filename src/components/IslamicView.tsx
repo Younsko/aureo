@@ -22,11 +22,15 @@ import type {
 } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
+import type { ResolvedTheme } from '../utils/theme';
+import { BrandLogo } from './BrandLogo';
+import { VisualSlot } from './VisualSlot';
 
 interface IslamicViewProps {
   settings: AppSettings;
   assets: Asset[];
   hideBalances: boolean;
+  theme: ResolvedTheme;
   onSettingsUpdated: () => void;
   onAddCatalogAsset: (item: { name: string; ticker: string; category: AssetCategory; currency: string }) => void;
 }
@@ -65,6 +69,7 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
   settings,
   assets,
   hideBalances,
+  theme,
   onSettingsUpdated,
   onAddCatalogAsset,
 }) => {
@@ -188,32 +193,48 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h1 style={{ fontSize: '1.35rem', fontWeight: 700 }}>Finance Islamique & Charia</h1>
-            <span className="brand-badge">Actif</span>
-          </div>
-          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            Screening transparent, catalogue ETFs Halal (HIWS, ISWD, SPUS…), Zakat al-Mal & Purification
-          </p>
-        </div>
+      <section className={`hero-editorial ${theme === 'light' ? 'is-ivory-light' : ''}`} style={{ minBlockSize: 168, padding: '22px 26px' }}>
+        <VisualSlot
+          slot="islamic-banner"
+          theme={theme}
+          scrim={theme === 'light' ? 'light-ivory' : 'dark'}
+          alt="Motif géométrique islamique Aureo"
+        />
+        <div className="hero-editorial-content" style={{ maxInlineSize: '100%', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h1 style={{ fontSize: '1.45rem', fontWeight: 700 }}>Finance Islamique & Charia</h1>
+                <span className="brand-badge">Mode Actif</span>
+              </div>
+              <p
+                style={{
+                  margin: '5px 0 0',
+                  fontSize: '0.85rem',
+                  color: theme === 'light' ? '#465249' : 'rgba(244,246,245,0.8)',
+                }}
+              >
+                Screening transparent multi-standards, ETFs Halal (HIWS, ISWD, SPUS…), Zakat al-Mal & Purification
+              </p>
+            </div>
 
-        <div className="pill-group" role="tablist">
-          <button type="button" className={`pill-btn ${subTab === 'screener' ? 'active' : ''}`} onClick={() => setSubTab('screener')}>
-            Screener & Critères
-          </button>
-          <button type="button" className={`pill-btn ${subTab === 'catalog' ? 'active' : ''}`} onClick={() => setSubTab('catalog')}>
-            ETFs Halal ({catalog.length})
-          </button>
-          <button type="button" className={`pill-btn ${subTab === 'zakat' ? 'active' : ''}`} onClick={() => setSubTab('zakat')}>
-            Zakat al-Mal
-          </button>
-          <button type="button" className={`pill-btn ${subTab === 'purification' ? 'active' : ''}`} onClick={() => setSubTab('purification')}>
-            Purification
-          </button>
+            <div className="pill-group" role="tablist">
+              <button type="button" className={`pill-btn ${subTab === 'screener' ? 'active' : ''}`} onClick={() => setSubTab('screener')}>
+                Screener & Critères
+              </button>
+              <button type="button" className={`pill-btn ${subTab === 'catalog' ? 'active' : ''}`} onClick={() => setSubTab('catalog')}>
+                ETFs Halal ({catalog.length})
+              </button>
+              <button type="button" className={`pill-btn ${subTab === 'zakat' ? 'active' : ''}`} onClick={() => setSubTab('zakat')}>
+                Zakat al-Mal
+              </button>
+              <button type="button" className={`pill-btn ${subTab === 'purification' ? 'active' : ''}`} onClick={() => setSubTab('purification')}>
+                Purification
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
 
       {subTab === 'screener' && (
         <div className="dashboard-grid">
@@ -337,7 +358,7 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
                     padding: '9px 12px 9px 36px',
                     borderRadius: 10,
                     border: '1px solid var(--border-subtle)',
-                    background: '#0D0D10',
+                    background: 'var(--bg-input)',
                   }}
                 />
               </div>
@@ -350,11 +371,8 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
               {screenResults.map((res) => (
                 <div
                   key={res.ticker}
+                  className="surface-soft"
                   style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    background: '#18181D',
-                    border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
@@ -388,19 +406,19 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, fontSize: '0.78rem' }}>
-                    <div style={{ background: '#111115', padding: 8, borderRadius: 8 }}>
+                    <div style={{ background: 'var(--bg-card)', padding: 8, borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
                       <div style={{ color: 'var(--text-muted)' }}>Dette / Cap.</div>
                       <div className="tabular" style={{ fontWeight: 700, marginTop: 2 }}>
                         {res.debtRatioPct !== null ? `${res.debtRatioPct} %` : 'N/D'} (max {res.thresholds.maxDebt}%)
                       </div>
                     </div>
-                    <div style={{ background: '#111115', padding: 8, borderRadius: 8 }}>
+                    <div style={{ background: 'var(--bg-card)', padding: 8, borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
                       <div style={{ color: 'var(--text-muted)' }}>Cash / Cap.</div>
                       <div className="tabular" style={{ fontWeight: 700, marginTop: 2 }}>
                         {res.cashRatioPct !== null ? `${res.cashRatioPct} %` : 'N/D'} (max {res.thresholds.maxCash}%)
                       </div>
                     </div>
-                    <div style={{ background: '#111115', padding: 8, borderRadius: 8 }}>
+                    <div style={{ background: 'var(--bg-card)', padding: 8, borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
                       <div style={{ color: 'var(--text-muted)' }}>Secteur / Activité</div>
                       <div style={{ fontWeight: 600, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {res.sector}
@@ -444,10 +462,11 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
           <div className="perf-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
             {filteredCatalog.map((item) => (
               <div key={item.ticker} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                  <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <BrandLogo name={item.issuer || item.ticker} size={34} />
+                  <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ fontSize: '1.05rem', color: 'var(--gold)' }}>{item.ticker}</strong>
+                      <strong style={{ fontSize: '1.05rem', color: 'var(--emerald)' }}>{item.ticker}</strong>
                       <span className="badge-pos">{item.distribution}</span>
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{item.domicile}</span>
                     </div>
@@ -459,15 +478,15 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: '0.76rem' }}>
-                  <div style={{ background: '#18181D', padding: 7, borderRadius: 8 }}>
+                  <div className="surface-soft" style={{ padding: 8 }}>
                     <div style={{ color: 'var(--text-muted)' }}>Frais (TER)</div>
                     <div className="tabular" style={{ fontWeight: 700 }}>{item.terPct.toFixed(2)} %</div>
                   </div>
-                  <div style={{ background: '#18181D', padding: 7, borderRadius: 8 }}>
+                  <div className="surface-soft" style={{ padding: 8 }}>
                     <div style={{ color: 'var(--text-muted)' }}>WHT US</div>
                     <div className="tabular" style={{ fontWeight: 700 }}>{item.usWhtPct} %</div>
                   </div>
-                  <div style={{ background: '#18181D', padding: 7, borderRadius: 8 }}>
+                  <div className="surface-soft" style={{ padding: 8 }}>
                     <div style={{ color: 'var(--text-muted)' }}>Purif. est.</div>
                     <div className="tabular" style={{ fontWeight: 700 }}>{item.purificationEstPct} %</div>
                   </div>
@@ -551,20 +570,20 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-              <div style={{ background: '#18181D', padding: 12, borderRadius: 10 }}>
+              <div className="surface-soft" style={{ padding: 12 }}>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Seuil Nisab</div>
                 <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 4 }}>
                   {formatEur(zakat.nisabEur, hideBalances)}
                 </div>
               </div>
-              <div style={{ background: '#18181D', padding: 12, borderRadius: 10 }}>
+              <div className="surface-soft" style={{ padding: 12 }}>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Assiette nette</div>
                 <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 4 }}>
                   {formatEur(zakat.netZakatableEur, hideBalances)}
                 </div>
               </div>
-              <div style={{ background: 'rgba(232,192,130,0.12)', border: '1px solid rgba(232,192,130,0.35)', padding: 12, borderRadius: 10 }}>
-                <div style={{ fontSize: '0.74rem', color: 'var(--gold)' }}>Zakat due (2,5 %)</div>
+              <div className="surface-soft" style={{ background: 'var(--gold-muted)', borderColor: 'color-mix(in srgb, var(--gold) 40%, transparent)', padding: 12 }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--gold)', fontWeight: 600 }}>Zakat due (2,5 %)</div>
                 <div className="tabular" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--gold)', marginTop: 4 }}>
                   {formatEur(zakat.zakatDueEur, hideBalances, 2)}
                 </div>
@@ -604,19 +623,19 @@ export const IslamicView: React.FC<IslamicViewProps> = ({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-              <div style={{ background: '#18181D', padding: 12, borderRadius: 10 }}>
+              <div className="surface-soft" style={{ padding: 12 }}>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>À purifier / an</div>
                 <div className="tabular" style={{ fontSize: '1.2rem', fontWeight: 700, marginTop: 4 }}>
                   {formatEur(purification.totalAnnualPurificationEur, hideBalances, 2)}
                 </div>
               </div>
-              <div style={{ background: '#18181D', padding: 12, borderRadius: 10 }}>
+              <div className="surface-soft" style={{ padding: 12 }}>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Déjà reversé</div>
                 <div className="tabular" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--green)', marginTop: 4 }}>
                   {formatEur(purification.donatedThisYearEur, hideBalances, 2)}
                 </div>
               </div>
-              <div style={{ background: '#18181D', padding: 12, borderRadius: 10 }}>
+              <div className="surface-soft" style={{ padding: 12 }}>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Reste</div>
                 <div className="tabular" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--gold)', marginTop: 4 }}>
                   {formatEur(purification.remainingEur, hideBalances, 2)}

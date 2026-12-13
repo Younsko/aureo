@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Compass,
   Eye,
   EyeOff,
@@ -383,7 +384,7 @@ export function App() {
               Chargement du patrimoine...
             </div>
           ) : (
-            <>
+            <div key={tab} className="view-fade">
               {tab === 'synthese' && (
                 <SyntheseView
                   data={dashboard}
@@ -436,6 +437,7 @@ export function App() {
                   settings={dashboard.settings}
                   assets={allAssets}
                   hideBalances={hideBalances}
+                  theme={theme}
                   onSettingsUpdated={loadAll}
                   onAddCatalogAsset={(item) => {
                     setWealthInitialCat(item.category);
@@ -445,7 +447,7 @@ export function App() {
                   }}
                 />
               )}
-            </>
+            </div>
           )}
         </main>
       </div>
@@ -491,24 +493,9 @@ export function App() {
       )}
 
       {toast && (
-        <div
-          role="status"
-          style={{
-            position: 'fixed',
-            bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
-            right: 20,
-            zIndex: 60,
-            background: '#1B1B22',
-            border: '1px solid rgba(232,192,130,0.45)',
-            color: 'var(--text-primary)',
-            padding: '10px 16px',
-            borderRadius: 12,
-            fontSize: '0.84rem',
-            boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
-            maxWidth: 'min(90vw, 420px)',
-          }}
-        >
-          {toast}
+        <div role="status" className="aureo-toast">
+          <CheckCircle2 size={17} color="var(--emerald)" style={{ flexShrink: 0 }} />
+          <span>{toast}</span>
         </div>
       )}
     </div>

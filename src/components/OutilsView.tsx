@@ -3,6 +3,7 @@ import { Building2, Calculator, ExternalLink, Flame, Globe2, Scale } from 'lucid
 import type { CountryTaxProfile, TaxCountryCode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
+import { AureoSelect } from './AureoSelect';
 
 interface AnalyticsMini {
   cashflowStats: { avgMonthlySavings: number; avgMonthlyOutflow: number };
@@ -56,14 +57,14 @@ export const OutilsView: React.FC<{
     apiFetch<CountryTaxProfile[]>('/api/tax/countries').then(setCountries).catch(() => {});
   }, []);
 
+  // Prefetch tax simulation immediately on mount (zero jump when clicking Fiscalité Multi-Pays!)
   useEffect(() => {
-    if (subTab !== 'pea_cto') return;
     apiFetch<ExpatSimResult>(
       `/api/tax/simulate?from=${fromCountry}&to=${toCountry}&gain=${simGain}&dividends=${simDivs}`
     )
       .then(setExpatResult)
       .catch(() => {});
-  }, [subTab, fromCountry, toCountry, simGain, simDivs]);
+  }, [fromCountry, toCountry, simGain, simDivs]);
 
   useEffect(() => {
     apiFetch<AnalyticsMini>('/api/analytics')
@@ -240,7 +241,7 @@ export const OutilsView: React.FC<{
               {/* Milestones strip */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, marginTop: 14 }}>
                 {milestones.map((m) => (
-                  <div key={m.target} style={{ background: '#18181D', padding: '9px 10px', borderRadius: 10, textAlign: 'center' }}>
+                  <div key={m.target} className="surface-soft" style={{ padding: '10px', textAlign: 'center' }}>
                     <div className="tabular" style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gold)' }}>
                       {m.target >= 1_000_000 ? '1 M€' : `${m.target / 1000} K€`}
                     </div>
@@ -308,24 +309,22 @@ export const OutilsView: React.FC<{
 
             <div className="form-grid" style={{ marginBottom: 16 }}>
               <div className="field">
-                <label htmlFor="tax-from">Pays de résidence actuel</label>
-                <select id="tax-from" value={fromCountry} onChange={(e) => setFromCountry(e.target.value as TaxCountryCode)}>
-                  {countries.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.name}
-                    </option>
-                  ))}
-                </select>
+                <label>Pays de résidence actuel</label>
+                <AureoSelect
+                  ariaLabel="Pays de résidence actuel"
+                  value={fromCountry}
+                  onChange={(v) => setFromCountry(v as TaxCountryCode)}
+                  options={countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.name}` }))}
+                />
               </div>
               <div className="field">
-                <label htmlFor="tax-to">Pays comparé (Expatriation / Cible)</label>
-                <select id="tax-to" value={toCountry} onChange={(e) => setToCountry(e.target.value as TaxCountryCode)}>
-                  {countries.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.name}
-                    </option>
-                  ))}
-                </select>
+                <label>Pays comparé (Expatriation / Cible)</label>
+                <AureoSelect
+                  ariaLabel="Pays comparé"
+                  value={toCountry}
+                  onChange={(v) => setToCountry(v as TaxCountryCode)}
+                  options={countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.name}` }))}
+                />
               </div>
               <div className="field">
                 <label htmlFor="tax-gain">Plus-value latente simulée (€)</label>
@@ -337,9 +336,15 @@ export const OutilsView: React.FC<{
               </div>
             </div>
 
-            {expatResult && (
+            {!expatResult ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                <div className="skeleton" style={{ height: 92 }} />
+                <div className="skeleton" style={{ height: 92 }} />
+                <div className="skeleton" style={{ height: 92 }} />
+              </div>
+            ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                <div className="surface-soft">
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     Impôt {expatResult.from.flag} {expatResult.from.name}
                   </div>
@@ -350,7 +355,7 @@ export const OutilsView: React.FC<{
                     PV {expatResult.from.capitalGainsTaxPct}% · Div {expatResult.from.dividendTaxPct}%
                   </div>
                 </div>
-                <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+                <div className="surface-soft">
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     Impôt {expatResult.to.flag} {expatResult.to.name}
                   </div>
@@ -361,7 +366,7 @@ export const OutilsView: React.FC<{
                     PV {expatResult.to.capitalGainsTaxPct}% · Div {expatResult.to.dividendTaxPct}%
                   </div>
                 </div>
-                <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', padding: 14, borderRadius: 12 }}>
+                <div className="surface-soft" style={{ background: 'var(--green-muted)', borderColor: 'color-mix(in srgb, var(--green) 35%, transparent)' }}>
                   <div style={{ fontSize: '0.8rem', color: 'var(--green)', fontWeight: 600 }}>Différence fiscale nette</div>
                   <div className="tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 6, color: 'var(--green)' }}>
                     {expatResult.taxSaved >= 0 ? '+' : ''}
@@ -394,7 +399,7 @@ export const OutilsView: React.FC<{
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{country.wealthTaxNote}</div>
                   {country.wrappers.map((w) => (
-                    <div key={w.name} style={{ background: '#18181D', padding: 10, borderRadius: 10, fontSize: '0.8rem' }}>
+                    <div key={w.name} className="surface-soft" style={{ padding: 11, fontSize: '0.8rem' }}>
                       <div style={{ fontWeight: 600, color: 'var(--gold)' }}>{w.name}</div>
                       <div style={{ marginTop: 2 }}>{w.taxSummary}</div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>{w.capNote}</div>
@@ -419,21 +424,21 @@ export const OutilsView: React.FC<{
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-              <div style={{ background: '#18181D', padding: 18, borderRadius: 14, border: '1px solid rgba(232,192,130,0.35)' }}>
+              <div className="surface-soft" style={{ padding: 18, borderColor: 'color-mix(in srgb, var(--gold) 40%, transparent)' }}>
                 <div style={{ fontSize: '0.82rem', color: 'var(--gold)', fontWeight: 600 }}>PEA (après 5 ans · 17,2 %)</div>
                 <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
                   {formatEur(peaVsCto.peaNet, hideBalances)}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après prélèvements sociaux</div>
               </div>
-              <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
+              <div className="surface-soft" style={{ padding: 18 }}>
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>CTO / IBKR / TR (PFU 30 %)</div>
                 <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8 }}>
                   {formatEur(peaVsCto.ctoNet, hideBalances)}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>Net après Flat Tax</div>
               </div>
-              <div style={{ background: '#18181D', padding: 18, borderRadius: 14 }}>
+              <div className="surface-soft" style={{ padding: 18 }}>
                 <div style={{ fontSize: '0.82rem', color: 'var(--green)', fontWeight: 600 }}>Économie fiscale PEA</div>
                 <div className="tabular" style={{ fontSize: '1.65rem', fontWeight: 700, marginTop: 8, color: 'var(--green)' }}>
                   +{formatEur(peaVsCto.taxSaved, hideBalances)}
@@ -455,19 +460,19 @@ export const OutilsView: React.FC<{
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-              <div style={{ background: '#18181D', padding: 16, borderRadius: 12 }}>
+              <div className="surface-soft" style={{ padding: 16 }}>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Mensualité (hors ass.)</div>
                 <div className="tabular" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: 6, color: 'var(--gold)' }}>
                   {formatEur(loanCalc.monthlyPayment, hideBalances)}
                 </div>
               </div>
-              <div style={{ background: '#18181D', padding: 16, borderRadius: 12 }}>
+              <div className="surface-soft" style={{ padding: 16 }}>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Coût total intérêts</div>
                 <div className="tabular" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: 6, color: 'var(--red)' }}>
                   {formatEur(loanCalc.totalInterest, hideBalances)}
                 </div>
               </div>
-              <div style={{ background: '#18181D', padding: 16, borderRadius: 12 }}>
+              <div className="surface-soft" style={{ padding: 16 }}>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Endettement HCSF</div>
                 <div
                   className="tabular"

@@ -585,7 +585,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
                           marginLeft: 20,
                           padding: 12,
                           borderRadius: 12,
-                          background: '#111114',
+                          background: 'var(--bg-surface-soft)',
                           border: '1px solid var(--border-subtle)',
                           display: 'flex',
                           flexDirection: 'column',
@@ -739,7 +739,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
                   padding: '7px 12px 7px 34px',
                   borderRadius: 99,
                   border: '1px solid var(--border-subtle)',
-                  background: '#0D0D10',
+                  background: 'var(--bg-input)',
                   fontSize: '0.84rem',
                 }}
               />

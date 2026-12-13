@@ -20,6 +20,7 @@ import type { Account, AssetCategory } from '../../shared/types';
 import type { MarketSearchResult } from '../../server/marketData';
 import { apiFetch } from '../utils/api';
 import { CATEGORY_CONFIG } from '../utils/format';
+import { BrandLogo } from './BrandLogo';
 
 interface CompleteWealthModalProps {
   open: boolean;
@@ -31,35 +32,36 @@ interface CompleteWealthModalProps {
   initialAsset?: { name: string; ticker: string; category: AssetCategory; currency: string } | null;
 }
 
-const INSTITUTION_PRESETS: { name: string; defaultCat: AssetCategory; label: string; color: string }[] = [
-  { name: 'Interactive Brokers', defaultCat: 'cto', label: 'IBKR (CTO)', color: '#D92D20' },
-  { name: 'Trade Republic', defaultCat: 'cto', label: 'Trade Republic', color: '#E8C082' },
-  { name: 'Revolut', defaultCat: 'checking', label: 'Revolut', color: '#60A5FA' },
-  { name: 'BoursoBank', defaultCat: 'checking', label: 'BoursoBank', color: '#EC4899' },
-  { name: 'Fortuneo', defaultCat: 'pea', label: 'Fortuneo (PEA)', color: '#34D399' },
-  { name: 'Bourse Direct', defaultCat: 'pea', label: 'Bourse Direct', color: '#22C55E' },
-  { name: 'Degiro', defaultCat: 'cto', label: 'Degiro', color: '#38BDF8' },
-  { name: 'Trading 212', defaultCat: 'cto', label: 'Trading 212', color: '#0EA5E9' },
-  { name: 'Scalable Capital', defaultCat: 'cto', label: 'Scalable', color: '#A855F7' },
-  { name: 'Binance / Kraken', defaultCat: 'crypto', label: 'Binance / Kraken', color: '#FB923C' },
-  { name: 'Ledger / MetaMask', defaultCat: 'crypto', label: 'Wallet On-Chain', color: '#F59E0B' },
-  { name: 'Wise / N26', defaultCat: 'checking', label: 'Wise / N26', color: '#2DD4BF' },
-  { name: 'Linxea', defaultCat: 'assurance_vie', label: 'Linxea (AV)', color: '#F472B6' },
-  { name: 'Amundi EE (PEE)', defaultCat: 'other', label: 'PEE / PERCO', color: '#94A3B8' },
+const INSTITUTION_PRESETS: { name: string; defaultCat: AssetCategory; label: string }[] = [
+  { name: 'Interactive Brokers', defaultCat: 'cto', label: 'IBKR (CTO)' },
+  { name: 'Trade Republic', defaultCat: 'cto', label: 'Trade Republic' },
+  { name: 'Revolut', defaultCat: 'checking', label: 'Revolut' },
+  { name: 'BoursoBank', defaultCat: 'checking', label: 'BoursoBank' },
+  { name: 'Fortuneo', defaultCat: 'pea', label: 'Fortuneo (PEA)' },
+  { name: 'Bourse Direct', defaultCat: 'pea', label: 'Bourse Direct' },
+  { name: 'Degiro', defaultCat: 'cto', label: 'Degiro' },
+  { name: 'Trading 212', defaultCat: 'cto', label: 'Trading 212' },
+  { name: 'Scalable Capital', defaultCat: 'cto', label: 'Scalable' },
+  { name: 'Binance', defaultCat: 'crypto', label: 'Binance' },
+  { name: 'Kraken', defaultCat: 'crypto', label: 'Kraken' },
+  { name: 'Ledger', defaultCat: 'crypto', label: 'Ledger / Wallet' },
+  { name: 'Wise', defaultCat: 'checking', label: 'Wise' },
+  { name: 'N26', defaultCat: 'checking', label: 'N26' },
+  { name: 'Linxea', defaultCat: 'assurance_vie', label: 'Linxea (AV)' },
 ];
 
 const WEALTH_TILES: { category: AssetCategory; icon: React.ReactNode }[] = [
-  { category: 'checking', icon: <CreditCard size={24} color="#E8C082" /> },
-  { category: 'savings', icon: <PiggyBank size={24} color="#34D399" /> },
-  { category: 'cto', icon: <TrendingUp size={24} color="#818CF8" /> },
-  { category: 'pea', icon: <TrendingUp size={24} color="#E8C082" /> },
-  { category: 'crypto', icon: <Bitcoin size={24} color="#FB923C" /> },
-  { category: 'assurance_vie', icon: <Landmark size={24} color="#F472B6" /> },
-  { category: 'real_estate', icon: <Building2 size={24} color="#A78BFA" /> },
-  { category: 'loan', icon: <FileCheck2 size={24} color="#EF4444" /> },
-  { category: 'metals', icon: <Coins size={24} color="#FBBF24" /> },
-  { category: 'startup', icon: <Rocket size={24} color="#38BDF8" /> },
-  { category: 'other', icon: <MoreHorizontal size={24} color="#94A3B8" /> },
+  { category: 'checking', icon: <CreditCard size={22} color="var(--emerald)" /> },
+  { category: 'savings', icon: <PiggyBank size={22} color="#10B981" /> },
+  { category: 'cto', icon: <TrendingUp size={22} color="#6366F1" /> },
+  { category: 'pea', icon: <TrendingUp size={22} color="var(--gold)" /> },
+  { category: 'crypto', icon: <Bitcoin size={22} color="#F59E0B" /> },
+  { category: 'assurance_vie', icon: <Landmark size={22} color="#EC4899" /> },
+  { category: 'real_estate', icon: <Building2 size={22} color="#8B5CF6" /> },
+  { category: 'loan', icon: <FileCheck2 size={22} color="#EF4444" /> },
+  { category: 'metals', icon: <Coins size={22} color="#D97706" /> },
+  { category: 'startup', icon: <Rocket size={22} color="#0EA5E9" /> },
+  { category: 'other', icon: <MoreHorizontal size={22} color="var(--text-secondary)" /> },
 ];
 
 export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
@@ -89,6 +91,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   const [walletChain, setWalletChain] = useState<'' | 'btc' | 'eth' | 'sol'>('');
   const [walletAddress, setWalletAddress] = useState('');
   const [positionsCsv, setPositionsCsv] = useState('');
+  const [fileName, setFileName] = useState('');
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<MarketSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -102,6 +105,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
       setSelectedCat(initialCategory);
       setInstitution(initialInstitution);
       setEntryMode('single');
+      setFileName('');
       setError('');
       dlg.showModal();
     } else if (!open && dlg.open) {
@@ -141,9 +145,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
       setAccountId(String(matching[0].id));
     } else {
       setAccountId('new');
-      setNewAccountName(
-        initialInstitution ? `${initialInstitution}` : CATEGORY_CONFIG[selectedCat].label
-      );
+      setNewAccountName(initialInstitution ? `${initialInstitution}` : CATEGORY_CONFIG[selectedCat].label);
     }
     setAssetName(initialAsset?.name || '');
     setTicker(initialAsset?.ticker || '');
@@ -153,6 +155,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
     setCurrentPrice('');
     if (initialAsset?.currency) setCurrency(initialAsset.currency);
     setPositionsCsv('');
+    setFileName('');
     setWalletChain('');
     setWalletAddress('');
     setSearchQ('');
@@ -188,6 +191,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   const handlePositionsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setFileName(file.name);
     const reader = new FileReader();
     reader.onload = () => setPositionsCsv(String(reader.result || ''));
     reader.readAsText(file);
@@ -268,7 +272,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
   const isCashAccount = selectedCat === 'checking' || selectedCat === 'savings';
 
   return (
-    <dialog ref={dialogRef} className="finary-dialog" aria-labelledby="complete-wealth-title">
+    <dialog ref={dialogRef} className="finary-dialog dialog-stable" aria-labelledby="complete-wealth-title">
       <div className="dialog-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {selectedCat && (
@@ -290,12 +294,12 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
         </button>
       </div>
 
-      <div className="dialog-body">
+      <div className="dialog-body modal-stable-body">
         {!selectedCat ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--gold)', marginBottom: 8 }}>
-                Accès rapide Courtiers & Banques populaires
+              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 10 }}>
+                Courtiers, banques & wallets populaires
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {INSTITUTION_PRESETS.map((preset) => (
@@ -303,20 +307,13 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                     key={preset.name}
                     type="button"
                     className="select-pill"
-                    style={{ borderColor: `${preset.color}44`, padding: '7px 13px' }}
+                    style={{ padding: '6px 12px 6px 8px' }}
                     onClick={() => {
                       setInstitution(preset.name);
                       setSelectedCat(preset.defaultCat);
                     }}
                   >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: preset.color,
-                      }}
-                    />
+                    <BrandLogo name={preset.name} size={22} />
                     <span style={{ fontWeight: 600 }}>{preset.label}</span>
                   </button>
                 ))}
@@ -340,23 +337,23 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                           alignItems: 'center',
                           gap: 8,
                           fontWeight: 600,
-                          fontSize: '0.96rem',
-                          marginBottom: 4,
+                          fontSize: '0.94rem',
+                          marginBottom: 3,
                         }}
                       >
                         <span>{cfg.label}</span>
-                        <ArrowRight size={15} color="var(--text-secondary)" />
+                        <ArrowRight size={14} color="var(--text-secondary)" />
                       </div>
-                      <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                      <p style={{ margin: 0, fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                         {cfg.subtitle}
                       </p>
                     </div>
                     <div
                       style={{
-                        width: 46,
-                        height: 46,
+                        width: 42,
+                        height: 42,
                         borderRadius: 12,
-                        background: 'rgba(255,255,255,0.04)',
+                        background: 'var(--bg-surface-soft)',
                         display: 'grid',
                         placeItems: 'center',
                         flexShrink: 0,
@@ -370,7 +367,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, minBlockSize: 456 }}>
             {supportsLiveTicker && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div className="pill-group">
@@ -393,17 +390,10 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
             )}
 
             {entryMode === 'single' && supportsLiveTicker && (
-              <div
-                style={{
-                  background: '#18181E',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 12,
-                  padding: 14,
-                }}
-              >
+              <div className="surface-soft">
                 <label
                   htmlFor="market-autocomplete"
-                  style={{ display: 'block', fontSize: '0.8rem', color: 'var(--gold)', fontWeight: 600, marginBottom: 8 }}
+                  style={{ display: 'block', fontSize: '0.8rem', color: 'var(--emerald)', fontWeight: 600, marginBottom: 8 }}
                 >
                   Recherche Live (Actions, ETF Yahoo Finance & Cryptos CoinGecko)
                 </label>
@@ -417,13 +407,14 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                     type="search"
                     value={searchQ}
                     onChange={(e) => runMarketSearch(e.target.value)}
-                    placeholder="Ex: CW8.PA, VWCE.DE, AAPL, NVDA, Bitcoin, Solana..."
+                    placeholder="Ex: HIWS.L, CW8.PA, VWCE.DE, AAPL, NVDA, Bitcoin..."
                     style={{
                       width: '100%',
                       padding: '9px 12px 9px 36px',
                       borderRadius: 10,
                       border: '1px solid var(--border-subtle)',
-                      background: '#0D0D10',
+                      background: 'var(--bg-card)',
+                      color: 'var(--text-primary)',
                     }}
                   />
                 </div>
@@ -433,17 +424,17 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                   </div>
                 )}
                 {searchResults.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8, maxHeight: 190, overflowY: 'auto' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8, maxHeight: 180, overflowY: 'auto' }}>
                     {searchResults.map((r, i) => (
                       <button
                         key={`${r.ticker}-${r.coingecko_id}-${i}`}
                         type="button"
                         className="dropdown-option"
-                        style={{ background: '#111115', justifyContent: 'space-between' }}
+                        style={{ background: 'var(--bg-card)', justifyContent: 'space-between', border: '1px solid var(--border-subtle)' }}
                         onClick={() => pickSearchResult(r)}
                       >
                         <span style={{ fontWeight: 600 }}>{r.name}</span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--gold)' }}>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--emerald)', fontWeight: 600 }}>
                           {r.ticker || r.coingecko_id} · {r.exchange}
                         </span>
                       </button>
@@ -495,8 +486,12 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
               {entryMode === 'import_positions' ? (
                 <>
                   <div className="field">
-                    <label htmlFor="pos-file">Fichier CSV (IBKR Activity Statement ou Courtier)</label>
-                    <input id="pos-file" type="file" accept=".csv,.txt" onChange={handlePositionsFile} />
+                    <label>Fichier CSV (IBKR Activity Statement ou Courtier)</label>
+                    <label className="file-dropzone">
+                      <Upload size={16} />
+                      <span>{fileName || 'Choisir un fichier .csv'}</span>
+                      <input type="file" accept=".csv,.txt" hidden onChange={handlePositionsFile} />
+                    </label>
                   </div>
                   <div className="field full">
                     <label htmlFor="pos-csv">
@@ -504,11 +499,11 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                     </label>
                     <textarea
                       id="pos-csv"
-                      rows={5}
+                      rows={6}
                       required
                       value={positionsCsv}
                       onChange={(e) => setPositionsCsv(e.target.value)}
-                      placeholder={'Ticker;Nom;Quantité;PRU;Devise\nAAPL;Apple;12;185;USD\nCW8.PA;Amundi MSCI World;25;490;EUR'}
+                      placeholder={'Ticker;Nom;Quantité;PRU;Devise\nHIWS.L;HSBC MSCI World Islamic;40;26.5;USD\nAAPL;Apple;12;185;USD'}
                     />
                   </div>
                 </>
@@ -529,7 +524,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                           ? 'Ex: Solde principal EUR'
                           : selectedCat === 'loan'
                             ? 'Ex: Prêt Immobilier'
-                            : 'Ex: Amundi MSCI World / Apple / Bitcoin'
+                            : 'Ex: HIWS, Amundi MSCI World, Bitcoin'
                       }
                     />
                   </div>
@@ -542,7 +537,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
                           id="asset-ticker"
                           value={ticker}
                           onChange={(e) => setTicker(e.target.value)}
-                          placeholder="CW8.PA, VWCE.DE, AAPL, NVDA..."
+                          placeholder="HIWS.L, CW8.PA, AAPL, NVDA..."
                         />
                       </div>
                       <div className="field">
@@ -674,7 +669,7 @@ export const CompleteWealthModal: React.FC<CompleteWealthModalProps> = ({
               <div style={{ color: 'var(--red)', fontSize: '0.84rem', fontWeight: 500 }}>{error}</div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 'auto', paddingTop: 12 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
                 Annuler
               </button>

@@ -1,8 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, Upload, X } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  Lock,
+  Monitor,
+  Moon,
+  MoonStar,
+  RefreshCw,
+  Server,
+  Shield,
+  Sliders,
+  Smartphone,
+  Sun,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { applyTheme, getStoredThemePreference, type ThemePreference } from '../utils/theme';
+import { AureoSelect } from './AureoSelect';
+import { AureoSwitch } from './AureoSwitch';
 
 interface NetworkInfo {
   hostname: string;
@@ -23,6 +41,8 @@ interface SettingsModalProps {
   refreshing: boolean;
 }
 
+type SettingsSection = 'general' | 'islamic' | 'network' | 'security';
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
@@ -33,6 +53,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   refreshing,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [section, setSection] = useState<SettingsSection>('general');
   const [userName, setUserName] = useState(settings.user_name);
   const [country, setCountry] = useState<TaxCountryCode>(settings.country);
   const [currency, setCurrency] = useState<DisplayCurrency>(settings.currency);
@@ -56,8 +77,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setCurrency(settings.currency);
       setIslamicMode(settings.islamic_mode);
       setShariahStandard(settings.shariah_standard);
+      setThemePref(getStoredThemePreference());
       setAutoMin(String(settings.auto_refresh_minutes));
       setConfirmClear(false);
+      setRestoreMsg('');
       d.showModal();
       apiFetch<NetworkInfo>('/api/system/network').then(setNetwork).catch(() => {});
       apiFetch<SyncLog[]>('/api/sync-logs').then(setLogs).catch(() => {});
@@ -74,8 +97,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return () => d.removeEventListener('close', onCloseEvt);
   }, [onClose]);
 
-  const saveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveSettings = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     await apiFetch('/api/settings', {
       method: 'PATCH',
       body: JSON.stringify({
@@ -116,273 +139,356 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const selectTheme = (p: ThemePreference) => {
+    setThemePref(p);
+    applyTheme(p);
+    onThemeChanged();
+  };
+
   return (
     <dialog ref={dialogRef} className="finary-dialog" aria-labelledby="settings-title">
       <div className="dialog-header">
-        <h1 id="settings-title" style={{ fontSize: '1.12rem', fontWeight: 700 }}>
-          Paramètres, Actualisation Live & Tailscale
-        </h1>
+        <div>
+          <h1 id="settings-title" style={{ fontSize: '1.12rem', fontWeight: 700 }}>
+            Paramètres Aureo
+          </h1>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+            Thème, fiscalité multi-pays, finance islamique & accès distant
+          </div>
+        </div>
         <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}>
           <X size={16} />
         </button>
       </div>
 
-      <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <section style={{ background: '#18181E', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <Server size={16} color="var(--gold)" />
-            <h2 style={{ fontSize: '0.94rem', fontWeight: 600 }}>Accès Local, Mobile & Tailscale</h2>
-          </div>
-          <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Le serveur écoute sur toutes les interfaces (`0.0.0.0`). Sur téléphone (Safari iOS / Chrome Android), ouvrez l’URL Tailscale puis faites « Ajouter à l’écran d’accueil » pour l’installer comme une app.
-          </p>
-          {network && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {[
-                { label: 'Localhost (PC)', url: network.localUrl },
-                ...(network.tailscaleUrl ? [{ label: 'Tailscale IP (Tel + PC)', url: network.tailscaleUrl }] : []),
-                ...(network.tailscaleDnsUrl ? [{ label: 'Tailscale MagicDNS', url: network.tailscaleDnsUrl }] : []),
-                ...network.lanUrls.map((u) => ({ label: 'Réseau local (Wi-Fi)', url: u })),
-              ].map((entry) => (
-                <div
-                  key={entry.url}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    background: '#0F0F13',
-                    fontSize: '0.82rem',
-                  }}
-                >
-                  <div>
-                    <span style={{ color: 'var(--text-secondary)', marginRight: 8 }}>{entry.label} :</span>
-                    <code style={{ color: 'var(--gold)' }}>{entry.url}</code>
-                  </div>
-                  <button type="button" className="icon-btn" onClick={() => copyText(entry.url)} aria-label="Copier URL">
-                    <Copy size={13} /> {copied === entry.url ? 'Copié' : ''}
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Sections paramètres">
+          {(
+            [
+              ['general', 'Général & Thème', <Sliders size={16} />],
+              ['islamic', 'Finance Islamique', <MoonStar size={16} />],
+              ['network', 'Réseau & Tailscale', <Server size={16} />],
+              ['security', 'Sécurité & Données', <Shield size={16} />],
+            ] as const
+          ).map(([id, label, icon]) => (
+            <button
+              key={id}
+              type="button"
+              className="nav-item-btn"
+              aria-current={section === id ? 'page' : undefined}
+              onClick={() => setSection(id)}
+            >
+              {icon}
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <form onSubmit={saveSettings} className="settings-pane">
+          {section === 'general' && (
+            <>
+              <div>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                  Apparence
+                </div>
+                <div className="theme-cards-3">
+                  <button
+                    type="button"
+                    className={`theme-card-btn ${themePref === 'system' ? 'is-active' : ''}`}
+                    onClick={() => selectTheme('system')}
+                  >
+                    <Monitor size={18} color="var(--emerald)" />
+                    <strong style={{ fontSize: '0.84rem' }}>Auto</strong>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Suit ton OS</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`theme-card-btn ${themePref === 'dark' ? 'is-active' : ''}`}
+                    onClick={() => selectTheme('dark')}
+                  >
+                    <Moon size={18} color="var(--gold)" />
+                    <strong style={{ fontSize: '0.84rem' }}>Obsidian</strong>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Sombre & Émeraude</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`theme-card-btn ${themePref === 'light' ? 'is-active' : ''}`}
+                    onClick={() => selectTheme('light')}
+                  >
+                    <Sun size={18} color="var(--emerald)" />
+                    <strong style={{ fontSize: '0.84rem' }}>Botanical</strong>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Clair & Sauge</span>
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Smartphone size={14} /> Compatible PWA Tel + PC avec interface tactile adaptative
-            </div>
-            <div>
-              Astuce HTTPS & PWA iOS/Android partout : exécute{' '}
-              <code style={{ color: 'var(--gold)' }}>tailscale serve --bg 3000</code> sur ce PC et lance{' '}
-              <code style={{ color: 'var(--gold)' }}>install-autostart.ps1</code> pour qu’Aureo tourne même après redémarrage.
-            </div>
-          </div>
-        </section>
+              </div>
 
-        <form onSubmit={saveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="set-user">Nom affiché</label>
-              <input id="set-user" value={userName} onChange={(e) => setUserName(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="set-theme">Thème de l’interface</label>
-              <select
-                id="set-theme"
-                value={themePref}
-                onChange={(e) => {
-                  const p = e.target.value as ThemePreference;
-                  setThemePref(p);
-                  applyTheme(p);
-                  onThemeChanged();
-                }}
-              >
-                <option value="system">Système (Auto)</option>
-                <option value="dark">Obsidian Emerald & Gold (Sombre)</option>
-                <option value="light">Botanical Sage & Ivory (Clair)</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="set-country">Pays de résidence fiscale</label>
-              <select id="set-country" value={country} onChange={(e) => setCountry(e.target.value as TaxCountryCode)}>
-                <option value="FR">🇫🇷 France</option>
-                <option value="BE">🇧🇪 Belgique</option>
-                <option value="CH">🇨🇭 Suisse</option>
-                <option value="UK">🇬🇧 Royaume-Uni</option>
-                <option value="AE">🇦🇪 Émirats Arabes Unis</option>
-                <option value="SA">🇸🇦 Arabie Saoudite</option>
-                <option value="CA">🇨🇦 Canada</option>
-                <option value="US">🇺🇸 États-Unis</option>
-                <option value="DE">🇩🇪 Allemagne</option>
-                <option value="MA">🇲🇦 Maroc</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="set-currency">Devise d’affichage</label>
-              <select id="set-currency" value={currency} onChange={(e) => setCurrency(e.target.value as DisplayCurrency)}>
-                <option value="EUR">EUR (€)</option>
-                <option value="USD">USD ($)</option>
-                <option value="CHF">CHF</option>
-                <option value="GBP">GBP (£)</option>
-                <option value="AED">AED</option>
-                <option value="SAR">SAR</option>
-                <option value="CAD">CAD ($)</option>
-                <option value="MAD">MAD</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="set-refresh">Auto-refresh live (minutes)</label>
-              <select id="set-refresh" value={autoMin} onChange={(e) => setAutoMin(e.target.value)}>
-                <option value="1">Toutes les 1 min</option>
-                <option value="5">Toutes les 5 min</option>
-                <option value="15">Toutes les 15 min</option>
-                <option value="30">Toutes les 30 min</option>
-                <option value="60">Toutes les 60 min</option>
-              </select>
-            </div>
-            <div className="field full" style={{ background: '#18181E', padding: 12, borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', color: 'var(--text-primary)' }}>
-                <span>
-                  <strong style={{ color: 'var(--gold)' }}>Mode Finance Islamique (Charia)</strong> — Screening, ETFs Halal (HIWS…), Zakat al-Mal & Purification
-                </span>
-                <input
-                  type="checkbox"
-                  checked={islamicMode}
-                  onChange={(e) => setIslamicMode(e.target.checked)}
-                />
-              </label>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="set-user">Nom affiché</label>
+                  <input id="set-user" value={userName} onChange={(e) => setUserName(e.target.value)} />
+                </div>
+
+                <div className="field">
+                  <label>Auto-refresh live</label>
+                  <AureoSelect
+                    ariaLabel="Fréquence d'actualisation"
+                    value={autoMin}
+                    onChange={setAutoMin}
+                    options={[
+                      { value: '1', label: 'Toutes les 1 min' },
+                      { value: '5', label: 'Toutes les 5 min' },
+                      { value: '15', label: 'Toutes les 15 min' },
+                      { value: '30', label: 'Toutes les 30 min' },
+                      { value: '60', label: 'Toutes les 60 min' },
+                    ]}
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Pays de résidence fiscale</label>
+                  <AureoSelect
+                    ariaLabel="Pays de résidence fiscale"
+                    value={country}
+                    onChange={(v) => setCountry(v as TaxCountryCode)}
+                    options={[
+                      { value: 'FR', label: 'France' },
+                      { value: 'BE', label: 'Belgique' },
+                      { value: 'CH', label: 'Suisse' },
+                      { value: 'UK', label: 'Royaume-Uni' },
+                      { value: 'AE', label: 'Émirats Arabes Unis' },
+                      { value: 'SA', label: 'Arabie Saoudite' },
+                      { value: 'CA', label: 'Canada' },
+                      { value: 'US', label: 'États-Unis' },
+                      { value: 'DE', label: 'Allemagne' },
+                      { value: 'MA', label: 'Maroc' },
+                    ]}
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Devise d’affichage</label>
+                  <AureoSelect
+                    ariaLabel="Devise d'affichage"
+                    value={currency}
+                    onChange={(v) => setCurrency(v as DisplayCurrency)}
+                    options={[
+                      { value: 'EUR', label: 'EUR (€)' },
+                      { value: 'USD', label: 'USD ($)' },
+                      { value: 'CHF', label: 'CHF' },
+                      { value: 'GBP', label: 'GBP (£)' },
+                      { value: 'AED', label: 'AED' },
+                      { value: 'SAR', label: 'SAR' },
+                      { value: 'CAD', label: 'CAD ($)' },
+                      { value: 'MAD', label: 'MAD' },
+                    ]}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {section === 'islamic' && (
+            <>
+              <AureoSwitch
+                id="sw-islamic"
+                checked={islamicMode}
+                onChange={setIslamicMode}
+                label="Activer le Mode Finance Islamique"
+                description="Ajoute l'onglet Charia (Screening AAOIFI/MSCI, ETFs Halal dont HIWS, Zakat al-Mal live, Purification) et filtre les produits à Riba."
+              />
+
               {islamicMode && (
-                <div style={{ marginTop: 10 }}>
-                  <label htmlFor="set-shariah-std" style={{ display: 'block', marginBottom: 4 }}>Standard de conformité</label>
-                  <select
-                    id="set-shariah-std"
-                    value={shariahStandard}
-                    onChange={(e) => setShariahStandard(e.target.value as ShariahStandard)}
-                    style={{ width: '100%' }}
-                  >
-                    <option value="AAOIFI">AAOIFI (30 % dette / 30 % cash / 5 %)</option>
-                    <option value="MSCI">MSCI Islamic (33,33 % / 33,33 % / 5 %)</option>
-                    <option value="FTSE">FTSE Shariah (33 % / 33 % / 5 %)</option>
-                    <option value="DJIM">Dow Jones Islamic (33 % / 33 % / 5 %)</option>
-                    <option value="CUSTOM">Personnalisé</option>
-                  </select>
+                <div className="surface-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Standard de conformité par défaut</div>
+                  <div className="pill-group" style={{ flexWrap: 'wrap' }}>
+                    {(['AAOIFI', 'MSCI', 'FTSE', 'DJIM', 'CUSTOM'] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={`pill-btn ${shariahStandard === s ? 'active' : ''}`}
+                        onClick={() => setShariahStandard(s)}
+                      >
+                        {s === 'CUSTOM' ? 'Personnalisé' : s}
+                      </button>
+                    ))}
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    Tu pourras affiner les 3 seuils (Dette, Cash, Revenus non conformes) directement dans l’onglet Charia.
+                  </p>
                 </div>
               )}
-            </div>
-            <div className="field full">
-              <label htmlFor="set-pin" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Lock size={13} /> Code PIN d’accès (optionnel, recommandé pour Tailscale) —{' '}
-                {settings.has_pin ? 'Actif' : 'Désactivé'}
-              </label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  id="set-pin"
-                  type="password"
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
-                  placeholder="Entrez un nouveau code PIN ou laissez vide"
-                  style={{ flex: 1 }}
-                />
-                {settings.has_pin && (
+            </>
+          )}
+
+          {section === 'network' && (
+            <>
+              <div className="surface-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>URLs d’accès (Tel + PC + Tailscale)</div>
+                <p style={{ margin: 0, fontSize: '0.79rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  Écoute sur <code>0.0.0.0</code>. Sur iOS/Android, ouvre l’URL Tailscale puis fais « Ajouter à l’écran d’accueil ».
+                </p>
+                {network && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {[
+                      { label: 'Localhost', url: network.localUrl },
+                      ...(network.tailscaleUrl ? [{ label: 'Tailscale IP', url: network.tailscaleUrl }] : []),
+                      ...(network.tailscaleDnsUrl ? [{ label: 'MagicDNS', url: network.tailscaleDnsUrl }] : []),
+                      ...network.lanUrls.map((u) => ({ label: 'Wi-Fi (LAN)', url: u })),
+                    ].map((entry) => (
+                      <div
+                        key={entry.url}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '8px 11px',
+                          borderRadius: 10,
+                          background: 'var(--bg-card)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: '0.81rem',
+                        }}
+                      >
+                        <div>
+                          <span style={{ color: 'var(--text-secondary)', marginRight: 8 }}>{entry.label} :</span>
+                          <code style={{ color: 'var(--emerald)', fontWeight: 600 }}>{entry.url}</code>
+                        </div>
+                        <button type="button" className="icon-btn" onClick={() => copyText(entry.url)} aria-label="Copier">
+                          <Copy size={13} /> {copied === entry.url ? 'Copié' : ''}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Smartphone size={14} /> HTTPS partout : <code>tailscale serve --bg 3000</code> · Auto-start : <code>install-autostart.ps1</code>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Journal des syncs ({logs.length})</span>
                   <button
                     type="button"
                     className="btn-secondary"
                     onClick={async () => {
-                      await apiFetch('/api/settings', { method: 'PATCH', body: JSON.stringify({ new_pin: '' }) });
+                      await onTriggerLiveRefresh();
+                      apiFetch<SyncLog[]>('/api/sync-logs').then(setLogs).catch(() => {});
+                    }}
+                    disabled={refreshing}
+                  >
+                    <RefreshCw size={13} className={refreshing ? 'spin' : ''} /> Tester Sync Live
+                  </button>
+                </div>
+                <div style={{ maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {logs.map((l) => (
+                    <div
+                      key={l.id}
+                      className="surface-soft"
+                      style={{ padding: '8px 11px', display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem' }}
+                    >
+                      <span>
+                        <strong style={{ color: l.status === 'ok' ? 'var(--green)' : 'var(--gold)' }}>{l.source}</strong> ·{' '}
+                        <span style={{ color: 'var(--text-secondary)' }}>{l.details}</span>
+                      </span>
+                      <span className="tabular" style={{ color: 'var(--text-muted)' }}>{l.duration_ms} ms</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {section === 'security' && (
+            <>
+              <div className="field">
+                <label htmlFor="set-pin" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Lock size={13} /> Code PIN d’accès (Tailscale) — {settings.has_pin ? 'Actif' : 'Désactivé'}
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    id="set-pin"
+                    type="password"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value)}
+                    placeholder="Nouveau code PIN (laisser vide pour ne pas changer)"
+                    style={{ flex: 1 }}
+                  />
+                  {settings.has_pin && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={async () => {
+                        await apiFetch('/api/settings', { method: 'PATCH', body: JSON.stringify({ new_pin: '' }) });
+                        onUpdated();
+                      }}
+                    >
+                      Retirer
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="surface-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Sauvegarde & Restauration SQLite / JSON</div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <a href="/api/backup" className="btn-secondary" style={{ textDecoration: 'none' }}>
+                    <Download size={14} /> Exporter JSON
+                  </a>
+                  <label className="btn-secondary" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} /> Restaurer JSON
+                    <input type="file" accept=".json" hidden onChange={handleRestoreBackup} />
+                  </label>
+                </div>
+                {restoreMsg && <div style={{ fontSize: '0.82rem', color: 'var(--green)' }}>{restoreMsg}</div>}
+              </div>
+
+              <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                {!confirmClear ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ color: 'var(--red)' }}
+                    onClick={() => setConfirmClear(true)}
+                  >
+                    <Trash2 size={14} /> Tout effacer (repartir de 0 €)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ background: 'var(--red-muted)', color: 'var(--red)', borderColor: 'var(--red)' }}
+                    onClick={async () => {
+                      await apiFetch('/api/settings/reset-empty', { method: 'POST' });
                       onUpdated();
+                      onClose();
                     }}
                   >
-                    Retirer le PIN
+                    Confirmer la suppression définitive
                   </button>
                 )}
               </div>
-            </div>
-          </div>
+            </>
+          )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <a href="/api/backup" className="btn-secondary" style={{ textDecoration: 'none' }}>
-                <Download size={14} /> Exporter JSON
-              </a>
-              <label className="btn-secondary" style={{ cursor: 'pointer' }}>
-                <Upload size={14} /> Restaurer JSON
-                <input type="file" accept=".json" hidden onChange={handleRestoreBackup} />
-              </label>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={async () => {
-                  await onTriggerLiveRefresh();
-                  apiFetch<SyncLog[]>('/api/sync-logs').then(setLogs).catch(() => {});
-                }}
-                disabled={refreshing}
-              >
-                <RefreshCw size={14} className={refreshing ? 'spin' : ''} /> Tester Refresh Live
-              </button>
-            </div>
+          <div
+            style={{
+              marginTop: 'auto',
+              paddingTop: 14,
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: 10,
+            }}
+          >
+            <button type="button" className="btn-secondary" onClick={onClose}>
+              Fermer
+            </button>
             <button type="submit" className="btn-gold">
               Enregistrer
             </button>
           </div>
-          {restoreMsg && <div style={{ fontSize: '0.82rem', color: 'var(--green)' }}>{restoreMsg}</div>}
         </form>
-
-        <section>
-          <h2 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 8 }}>
-            Historique d’actualisation ({logs.length})
-          </h2>
-          <div style={{ maxHeight: 170, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {logs.length === 0 && (
-              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Aucune synchronisation enregistrée pour le moment.
-              </p>
-            )}
-            {logs.map((l) => (
-              <div
-                key={l.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  fontSize: '0.78rem',
-                  padding: '7px 10px',
-                  borderRadius: 8,
-                  background: '#18181D',
-                }}
-              >
-                <div>
-                  <strong style={{ color: l.status === 'ok' ? 'var(--green)' : 'var(--gold)' }}>{l.source}</strong> ·{' '}
-                  <span style={{ color: 'var(--text-secondary)' }}>{l.details}</span>
-                </div>
-                <span className="tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                  {l.duration_ms} ms
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-          {!confirmClear ? (
-            <button type="button" className="btn-secondary" style={{ color: 'var(--red)' }} onClick={() => setConfirmClear(true)}>
-              <Trash2 size={14} /> Tout effacer (repartir de 0 €)
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary"
-              style={{ background: 'var(--red-muted)', color: 'var(--red)', borderColor: 'var(--red)' }}
-              onClick={async () => {
-                await apiFetch('/api/settings/reset-empty', { method: 'POST' });
-                onUpdated();
-                onClose();
-              }}
-            >
-              Confirmer : supprimer tous mes comptes & transactions
-            </button>
-          )}
-        </section>
       </div>
     </dialog>
   );

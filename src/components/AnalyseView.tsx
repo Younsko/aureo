@@ -14,6 +14,7 @@ import {
 import type { AssetCategory, DashboardSummary } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { formatEur } from '../utils/format';
+import { AureoSwitch } from './AureoSwitch';
 
 interface AnalyticsPayload {
   annualDividends: number;
@@ -76,6 +77,7 @@ export const AnalyseView: React.FC<{
   const [horizon, setHorizon] = useState<Horizon>('long');
   const [priority, setPriority] = useState<Priority>('growth');
   const [amountToInvest, setAmountToInvest] = useState<string>('1000');
+  const [prioritizeEmergency, setPrioritizeEmergency] = useState<boolean>(false);
 
   useEffect(() => {
     apiFetch<AnalyticsPayload>('/api/analytics')
@@ -218,10 +220,10 @@ export const AnalyseView: React.FC<{
     const totalGross = Object.values(currentBuckets).reduce((s, v) => s + v, 0);
     const budget = Math.max(0, Number(amountToInvest) || 0);
 
-    // If emergency fund is under target, prioritize filling it first!
+    // Only top up emergency fund first if user explicitly enabled that option!
     const emergencyGap = Math.max(0, emergencyCalc?.gap ?? 0);
     let remainingBudget = budget;
-    const cashTopUp = Math.min(remainingBudget, emergencyGap);
+    const cashTopUp = prioritizeEmergency ? Math.min(remainingBudget, emergencyGap) : 0;
     remainingBudget -= cashTopUp;
 
     const rows = Object.entries(targets).map(([key, t]) => {
@@ -258,7 +260,7 @@ export const AnalyseView: React.FC<{
     });
 
     return { recommendations, emergencyGap, cashTopUp };
-  }, [analytics, risk, horizon, priority, amountToInvest, emergencyCalc, islamicMode]);
+  }, [analytics, risk, horizon, priority, amountToInvest, emergencyCalc, islamicMode, prioritizeEmergency]);
 
   if (!analytics || !emergencyCalc) return null;
 
@@ -398,7 +400,7 @@ export const AnalyseView: React.FC<{
                   Cible ({targetMonths} mois) : {formatEur(emergencyCalc.targetEur, hideBalances)}
                 </span>
               </div>
-              <div style={{ height: 10, borderRadius: 99, background: '#1E1E24', overflow: 'hidden' }}>
+              <div style={{ height: 10, borderRadius: 99, background: 'var(--bg-surface-soft)', overflow: 'hidden' }}>
                 <div
                   style={{
                     width: `${Math.min(100, (emergencyCalc.liquid / Math.max(1, emergencyCalc.targetEur)) * 100)}%`,
@@ -416,10 +418,8 @@ export const AnalyseView: React.FC<{
             </div>
 
             <div
+              className="surface-soft"
               style={{
-                padding: 12,
-                borderRadius: 10,
-                background: '#18181D',
                 fontSize: '0.84rem',
                 color: 'var(--text-secondary)',
                 display: 'flex',
@@ -466,7 +466,7 @@ export const AnalyseView: React.FC<{
                       {formatEur(c.value, hideBalances)} · {c.pct} %
                     </span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 99, background: '#1E1E24', overflow: 'hidden' }}>
+                  <div style={{ height: 6, borderRadius: 99, background: 'var(--bg-surface-soft)', overflow: 'hidden' }}>
                     <div style={{ width: `${c.pct}%`, height: '100%', background: '#60A5FA', borderRadius: 99 }} />
                   </div>
                 </div>
@@ -504,34 +504,61 @@ export const AnalyseView: React.FC<{
               </div>
             </div>
 
-            <div className="form-grid">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="field">
-                <label htmlFor="crit-risk">Profil de risque</label>
-                <select id="crit-risk" value={risk} onChange={(e) => setRisk(e.target.value as RiskProfile)}>
-                  <option value="prudent">Prudent (Sécurité prioritaire)</option>
-                  <option value="equilibre">Équilibré (Rendement / Stabilité)</option>
-                  <option value="dynamique">Dynamique (Croissance long terme)</option>
-                  <option value="agressif">Agressif (Actions + Crypto forts)</option>
-                </select>
+                <label>Profil de risque</label>
+                <div className="pill-group" style={{ flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['prudent', 'Prudent'],
+                      ['equilibre', 'Équilibré'],
+                      ['dynamique', 'Dynamique'],
+                      ['agressif', 'Agressif'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button key={val} type="button" className={`pill-btn ${risk === val ? 'active' : ''}`} onClick={() => setRisk(val)}>
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="field">
-                <label htmlFor="crit-hor">Horizon de placement</label>
-                <select id="crit-hor" value={horizon} onChange={(e) => setHorizon(e.target.value as Horizon)}>
-                  <option value="short">Court terme (&lt; 3 ans)</option>
-                  <option value="medium">Moyen terme (3 – 8 ans)</option>
-                  <option value="long">Long terme (8 – 15 ans)</option>
-                  <option value="very_long">Très long terme (15+ ans)</option>
-                </select>
+                <label>Horizon de placement</label>
+                <div className="pill-group" style={{ flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['short', '< 3 ans'],
+                      ['medium', '3 – 8 ans'],
+                      ['long', '8 – 15 ans'],
+                      ['very_long', '15+ ans'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button key={val} type="button" className={`pill-btn ${horizon === val ? 'active' : ''}`} onClick={() => setHorizon(val)}>
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="field">
-                <label htmlFor="crit-prio">Priorité stratégique</label>
-                <select id="crit-prio" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
-                  <option value="growth">Croissance maximale (PEA / ETF Monde)</option>
-                  <option value="income">Revenus passifs (Dividendes & SCPI)</option>
-                  <option value="security">Préservation du capital (Livrets / Or)</option>
-                  <option value="crypto">Conviction Web3 & Tech</option>
-                </select>
+                <label>Priorité stratégique</label>
+                <div className="pill-group" style={{ flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['growth', 'Croissance ETF'],
+                      ['income', 'Dividendes / Rente'],
+                      ['security', 'Sécurité / Or'],
+                      ['crypto', 'Conviction Crypto'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button key={val} type="button" className={`pill-btn ${priority === val ? 'active' : ''}`} onClick={() => setPriority(val)}>
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="field">
                 <label htmlFor="crit-amt">Montant à placer (€)</label>
                 <input
@@ -543,24 +570,19 @@ export const AnalyseView: React.FC<{
                   onChange={(e) => setAmountToInvest(e.target.value)}
                 />
               </div>
-            </div>
 
-            {allocationPlan.emergencyGap > 0 && (
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: 12,
-                  borderRadius: 10,
-                  background: 'rgba(232,192,130,0.1)',
-                  border: '1px solid rgba(232,192,130,0.35)',
-                  fontSize: '0.82rem',
-                  color: 'var(--gold)',
-                }}
-              >
-                Règle de priorité : ton matelas de sécurité est sous l’objectif ({targetMonths} mois). L’algorithme alloue en priorité{' '}
-                <strong>{formatEur(allocationPlan.cashTopUp, hideBalances)}</strong> vers tes liquidités, puis rééquilibre le reste !
-              </div>
-            )}
+              <AureoSwitch
+                id="sw-prioritize-ef"
+                checked={prioritizeEmergency}
+                onChange={setPrioritizeEmergency}
+                label="Compléter mon matelas de sécurité en priorité"
+                description={
+                  allocationPlan.emergencyGap > 0
+                    ? `Optionnel : alloue d’abord vers tes liquidités (${formatEur(allocationPlan.emergencyGap, hideBalances)} sous la cible ${targetMonths} mois).`
+                    : 'Ton matelas de sécurité est déjà au-dessus de ton objectif.'
+                }
+              />
+            </div>
           </section>
 
           <section className="card">
@@ -575,11 +597,8 @@ export const AnalyseView: React.FC<{
               {allocationPlan.recommendations.map((rec) => (
                 <div
                   key={rec.key}
+                  className="surface-soft"
                   style={{
-                    padding: 12,
-                    borderRadius: 12,
-                    background: '#18181D',
-                    border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
@@ -601,13 +620,13 @@ export const AnalyseView: React.FC<{
                       +{formatEur(rec.suggestedEur, hideBalances)}
                     </span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     <span>{rec.hint}</span>
-                    <span className="tabular">
+                    <span className="tabular" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                       Actuel : {rec.currentPct}% → Cible : {rec.pct}%
                     </span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 99, background: '#0F0F12', overflow: 'hidden', position: 'relative' }}>
+                  <div style={{ height: 6, borderRadius: 99, background: 'var(--bg-input)', overflow: 'hidden', position: 'relative' }}>
                     <div style={{ width: `${Math.min(100, rec.currentPct)}%`, height: '100%', background: rec.color, borderRadius: 99 }} />
                   </div>
                 </div>
@@ -664,7 +683,7 @@ export const AnalyseView: React.FC<{
                         maxWidth: 28,
                         height: barH,
                         borderRadius: '6px 6px 2px 2px',
-                        background: m.amount > 0 ? 'linear-gradient(180deg, #34D399, #15803D)' : '#202028',
+                        background: m.amount > 0 ? 'linear-gradient(180deg, #34D399, #15803D)' : 'var(--bg-surface-soft)',
                       }}
                     />
                     <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
@@ -711,21 +730,21 @@ export const AnalyseView: React.FC<{
               <h2 className="card-title">Impact des frais sur ton patrimoine (base 7 % / an)</h2>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+              <div className="surface-soft">
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Frais / an</div>
                 <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
                   -{formatEur(analytics.annualFees, hideBalances)}
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{analytics.avgFeePct}% pondéré</div>
               </div>
-              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+              <div className="surface-soft">
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Perte à 10 ans</div>
                 <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
                   -{formatEur(analytics.feeImpact10y, hideBalances)}
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Intérêts composés perdus</div>
               </div>
-              <div style={{ background: '#18181D', padding: 14, borderRadius: 12 }}>
+              <div className="surface-soft">
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Perte à 20 ans</div>
                 <div className="tabular" style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--red)', marginTop: 6 }}>
                   -{formatEur(analytics.feeImpact20y, hideBalances)}

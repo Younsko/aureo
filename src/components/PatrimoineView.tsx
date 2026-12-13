@@ -3,6 +3,7 @@ import { Pencil, Plus, RefreshCw, Trash2, Check, X } from 'lucide-react';
 import type { Account, Asset, AssetCategory } from '../../shared/types';
 import { apiFetch } from '../utils/api';
 import { CATEGORY_CONFIG, formatEur, formatPct, formatSignedEur } from '../utils/format';
+import { BrandLogo } from './BrandLogo';
 
 interface PatrimoineViewProps {
   accounts: Account[];
@@ -146,12 +147,7 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                 return (
                   <div
                     key={acc.id}
-                    style={{
-                      background: '#111115',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 12,
-                      padding: 14,
-                    }}
+                    className="surface-soft"
                   >
                     <div
                       style={{
@@ -162,13 +158,16 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                         marginBottom: accAssets.length > 0 ? 10 : 0,
                       }}
                     >
-                      <div>
-                        <span style={{ fontWeight: 600 }}>{acc.name}</span>
-                        {acc.institution && (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginLeft: 8 }}>
-                            · {acc.institution}
-                          </span>
-                        )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <BrandLogo name={acc.institution || acc.name} size={28} />
+                        <div>
+                          <span style={{ fontWeight: 600 }}>{acc.name}</span>
+                          {acc.institution && (
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginLeft: 8 }}>
+                              · {acc.institution}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span className="tabular" style={{ fontWeight: 700 }}>
@@ -228,7 +227,7 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                                         step="any"
                                         value={editQty}
                                         onChange={(e) => setEditQty(e.target.value)}
-                                        style={{ width: 80, padding: '4px 6px', background: '#0B0B0D', border: '1px solid var(--gold)', borderRadius: 6 }}
+                                        style={{ width: 80, padding: '4px 6px', background: 'var(--bg-input)', border: '1px solid var(--emerald)', borderRadius: 6 }}
                                       />
                                     ) : (
                                       asset.quantity
@@ -241,7 +240,7 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                                         step="any"
                                         value={editBuy}
                                         onChange={(e) => setEditBuy(e.target.value)}
-                                        style={{ width: 85, padding: '4px 6px', background: '#0B0B0D', border: '1px solid var(--gold)', borderRadius: 6 }}
+                                        style={{ width: 85, padding: '4px 6px', background: 'var(--bg-input)', border: '1px solid var(--emerald)', borderRadius: 6 }}
                                       />
                                     ) : (
                                       formatEur(asset.buy_price, hideBalances, 2)
@@ -254,7 +253,7 @@ export const PatrimoineView: React.FC<PatrimoineViewProps> = ({
                                         step="any"
                                         value={editPrice}
                                         onChange={(e) => setEditPrice(e.target.value)}
-                                        style={{ width: 85, padding: '4px 6px', background: '#0B0B0D', border: '1px solid var(--gold)', borderRadius: 6 }}
+                                        style={{ width: 85, padding: '4px 6px', background: 'var(--bg-input)', border: '1px solid var(--emerald)', borderRadius: 6 }}
                                       />
                                     ) : (
                                       formatEur(asset.price_eur, hideBalances, 2)
