@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, Lock, RefreshCw, Server, Smartphone, Trash2, Upload, X } from 'lucide-react';
 import type { AppSettings, DisplayCurrency, ShariahStandard, SyncLog, TaxCountryCode } from '../../shared/types';
 import { apiFetch } from '../utils/api';
+import { applyTheme, getStoredThemePreference, type ThemePreference } from '../utils/theme';
 
 interface NetworkInfo {
   hostname: string;
@@ -17,6 +18,7 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onUpdated: () => void;
+  onThemeChanged: () => void;
   onTriggerLiveRefresh: () => Promise<void>;
   refreshing: boolean;
 }
@@ -26,6 +28,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdated,
+  onThemeChanged,
   onTriggerLiveRefresh,
   refreshing,
 }) => {
@@ -35,6 +38,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [currency, setCurrency] = useState<DisplayCurrency>(settings.currency);
   const [islamicMode, setIslamicMode] = useState<boolean>(settings.islamic_mode);
   const [shariahStandard, setShariahStandard] = useState<ShariahStandard>(settings.shariah_standard);
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredThemePreference());
   const [autoMin, setAutoMin] = useState(String(settings.auto_refresh_minutes));
   const [newPin, setNewPin] = useState('');
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
@@ -181,6 +185,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="field">
               <label htmlFor="set-user">Nom affiché</label>
               <input id="set-user" value={userName} onChange={(e) => setUserName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="set-theme">Thème de l’interface</label>
+              <select
+                id="set-theme"
+                value={themePref}
+                onChange={(e) => {
+                  const p = e.target.value as ThemePreference;
+                  setThemePref(p);
+                  applyTheme(p);
+                  onThemeChanged();
+                }}
+              >
+                <option value="system">Système (Auto)</option>
+                <option value="dark">Obsidian Emerald & Gold (Sombre)</option>
+                <option value="light">Botanical Sage & Ivory (Clair)</option>
+              </select>
             </div>
             <div className="field">
               <label htmlFor="set-country">Pays de résidence fiscale</label>

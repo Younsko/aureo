@@ -23,6 +23,17 @@ export function formatEur(valueEur: number, hide = false, decimals = 0): string 
   }).format(converted);
 }
 
+export function formatSplitMoney(valueEur: number, hide = false): { whole: string; decimals: string } {
+  if (hide) return { whole: '••••', decimals: ` ${activeCurrency}` };
+  const formatted = formatEur(valueEur, false, 2);
+  const commaIdx = formatted.indexOf(',');
+  if (commaIdx === -1) return { whole: formatted, decimals: '' };
+  return {
+    whole: formatted.slice(0, commaIdx),
+    decimals: formatted.slice(commaIdx),
+  };
+}
+
 export function formatSignedEur(value: number, hide = false, decimals = 0): string {
   if (hide) return '•••• €';
   const sign = value > 0 ? '+' : '';

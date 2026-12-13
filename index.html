@@ -2,9 +2,22 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var saved = localStorage.getItem('aureo-theme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (saved === 'dark' || saved === 'light') {
+          meta.content = saved;
+          document.documentElement.dataset.theme = saved;
+        } else {
+          meta.content = 'light dark';
+          document.documentElement.dataset.theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+      } catch (e) {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0B0B0D" />
+    <meta name="theme-color" content="#090B0A" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Aureo — Patrimoine & Cashflow</title>

@@ -225,13 +225,13 @@ export const PatrimoineAreaChart: React.FC<AreaChartProps> = ({
             position: 'absolute',
             top: 8,
             right: 12,
-            background: '#1C1C22',
-            border: '1px solid rgba(232,192,130,0.35)',
-            borderRadius: 10,
-            padding: '7px 11px',
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 12,
+            padding: '7px 12px',
             fontSize: '0.78rem',
             pointerEvents: 'none',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            boxShadow: 'var(--shadow-popover)',
           }}
         >
           <div style={{ color: 'var(--text-secondary)', marginBottom: 2 }}>{activePoint.date}</div>
@@ -303,7 +303,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
       <div style={{ position: 'relative', width: size, height: size }}>
         <svg viewBox={`0 0 ${size} ${size}`} style={{ width: '100%', height: '100%', transform: 'rotate(-90deg)' }}>
-          <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#1E1E24" strokeWidth={strokeWidth} />
+          <circle cx={cx} cy={cy} r={radius} fill="none" stroke="var(--bg-card-elevated)" strokeWidth={strokeWidth} />
           {arcs.map(({ slice, len, dashOffset }) => {
             const isActive = hovered?.label === slice.label;
             return (
@@ -622,16 +622,16 @@ export const CashflowSankey: React.FC<CashflowSankeyProps> = ({
             top: 8,
             left: '50%',
             transform: 'translateX(-50%)',
-            background: '#191920',
+            background: 'var(--bg-card)',
             border: '1px solid var(--border-strong)',
-            borderRadius: 10,
+            borderRadius: 12,
             padding: '6px 12px',
             fontSize: '0.8rem',
             display: 'flex',
             alignItems: 'center',
             gap: 10,
             pointerEvents: 'none',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
+            boxShadow: 'var(--shadow-popover)',
           }}
         >
           <span style={{ width: 9, height: 9, borderRadius: '50%', background: hovered.color }} />
@@ -651,6 +651,82 @@ export const CashflowSankey: React.FC<CashflowSankeyProps> = ({
 /* ==========================================================================
    4. Mini Sparkline for Asset Cards
    ========================================================================== */
+/* ==========================================================================
+   5. Glass Category Bubbles (Image 2 inspired)
+   ========================================================================== */
+export const CategoryBubbles: React.FC<{
+  slices: DonutSlice[];
+  hideBalances: boolean;
+  onSelectSlice?: (label: string) => void;
+}> = ({ slices, hideBalances, onSelectSlice }) => {
+  const top = slices.slice(0, 6);
+  const maxPct = Math.max(...top.map((s) => s.pct), 1);
+
+  return (
+    <div className="glass-bubbles-grid">
+      {top.map((s) => {
+        const size = Math.round(82 + (s.pct / maxPct) * 58);
+        return (
+          <button
+            key={s.label}
+            type="button"
+            className="glass-bubble"
+            onClick={() => onSelectSlice?.(s.label)}
+            title={`${s.label}: ${formatEur(s.value, hideBalances)}`}
+            style={{
+              width: size,
+              height: size,
+              background: `radial-gradient(circle at 30% 25%, ${s.color}cc, ${s.color}66 70%, ${s.color}44)`,
+            }}
+          >
+            <span style={{ fontSize: '0.68rem', fontWeight: 600, lineHeight: 1.15, opacity: 0.95 }}>
+              {s.label.split(' ')[0]}
+            </span>
+            <span className="tabular" style={{ fontSize: '0.86rem', fontWeight: 700, marginTop: 2 }}>
+              {s.pct.toFixed(0)}%
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+/* ==========================================================================
+   6. Bi-Directional Profit & Loss Bars (Image 3 inspired)
+   ========================================================================== */
+export const ProfitLossBars: React.FC<{
+  series: { label: string; value: number }[];
+  hideBalances: boolean;
+}> = ({ series, hideBalances }) => {
+  if (series.length === 0) return null;
+  const maxAbs = Math.max(...series.map((s) => Math.abs(s.value)), 1);
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))`, gap: 6, alignItems: 'center', height: 84 }}>
+      {series.map((s) => {
+        const h = Math.max(6, Math.round((Math.abs(s.value) / maxAbs) * 34));
+        const pos = s.value >= 0;
+        return (
+          <div
+            key={s.label}
+            title={`${s.label}: ${formatEur(s.value, hideBalances)}`}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%' }}
+          >
+            <div style={{ height: 36, display: 'flex', alignItems: 'flex-end' }}>
+              {pos && <div style={{ width: 8, height: h, borderRadius: '4px 4px 1px 1px', background: 'var(--green)' }} />}
+            </div>
+            <div style={{ width: '100%', height: 1, background: 'var(--border-subtle)' }} />
+            <div style={{ height: 36, display: 'flex', alignItems: 'flex-start' }}>
+              {!pos && <div style={{ width: 8, height: h, borderRadius: '1px 1px 4px 4px', background: 'var(--red)' }} />}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 export const MiniSparkline: React.FC<{ data: number[]; positive: boolean }> = ({ data, positive }) => {
   const pts = data.length >= 2 ? data : [100, 100];
   const min = Math.min(...pts);

@@ -6,17 +6,20 @@ import {
   Home,
   LineChart,
   Lock,
+  Moon,
   MoonStar,
   Plus,
   Receipt,
   RefreshCw,
   Search,
   Settings,
+  Sun,
   Wrench,
 } from 'lucide-react';
 import type { Asset, AssetCategory, DashboardSummary } from '../shared/types';
 import { apiFetch, setAuthToken } from './utils/api';
 import { formatEur, setDisplayCurrency } from './utils/format';
+import { applyTheme, getStoredThemePreference, resolveTheme, toggleThemeQuick, type ResolvedTheme } from './utils/theme';
 import { SyntheseView } from './components/SyntheseView';
 import { BudgetView } from './components/BudgetView';
 import { PatrimoineView } from './components/PatrimoineView';
@@ -35,6 +38,7 @@ export function App() {
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [allAssets, setAllAssets] = useState<Asset[]>([]);
   const [hideBalances, setHideBalances] = useState(false);
+  const [theme, setTheme] = useState<ResolvedTheme>(() => resolveTheme(getStoredThemePreference()));
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -81,9 +85,18 @@ export function App() {
 
   useEffect(() => {
     const onPinReq = () => setPinLocked(true);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'aureo-theme') {
+        setTheme(applyTheme(getStoredThemePreference()));
+      }
+    };
     window.addEventListener('aureo:pin-required', onPinReq);
+    window.addEventListener('storage', onStorage);
     loadAll();
-    return () => window.removeEventListener('aureo:pin-required', onPinReq);
+    return () => {
+      window.removeEventListener('aureo:pin-required', onPinReq);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [loadAll]);
 
   const handleToggleHide = async () => {
@@ -224,9 +237,7 @@ export function App() {
             setTab('synthese');
           }}
         >
-          <svg width="24" height="24" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-            <path d="M64 18L108 106H88L78 84H50L40 106H20L64 18ZM64 49L56 68H72L64 49Z" fill="#E8C082" />
-          </svg>
+          <img src="/icon-192.png" alt="" width="28" height="28" style={{ borderRadius: 8 }} />
           <span className="brand-wordmark">aureo</span>
           <span className="brand-badge">Perso</span>
         </a>
@@ -334,6 +345,16 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
+              onClick={() => setTheme(toggleThemeQuick())}
+              aria-label={theme === 'dark' ? 'Passer au thème clair Botanical Sage' : 'Passer au thème sombre Obsidian Emerald'}
+              title={theme === 'dark' ? 'Thème clair (Botanical Sage)' : 'Thème sombre (Obsidian Emerald)'}
+            >
+              {theme === 'dark' ? <Sun size={16} color="var(--gold)" /> : <Moon size={16} color="var(--emerald)" />}
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
               onClick={() => setSettingsOpen(true)}
               aria-label="Paramètres et Tailscale"
               title="Paramètres & Tailscale"
@@ -371,6 +392,7 @@ export function App() {
                   categoryFilter={categoryFilter}
                   onChangeCategory={setCategoryFilter}
                   hideBalances={hideBalances}
+                  theme={theme}
                   onNavigate={(t) => setTab(t)}
                   onQuickAdd={(cat, inst) => {
                     setWealthInitialCat(cat);
@@ -462,6 +484,7 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           settings={dashboard.settings}
           onUpdated={loadAll}
+          onThemeChanged={() => setTheme(resolveTheme(getStoredThemePreference()))}
           onTriggerLiveRefresh={handleLiveRefresh}
           refreshing={refreshing}
         />

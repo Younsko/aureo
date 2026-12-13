@@ -26,7 +26,7 @@ import {
   getCategoryColor,
   shiftMonth,
 } from '../utils/format';
-import { CashflowSankey, DonutChart } from './Charts';
+import { CashflowSankey, CategoryBubbles, DonutChart } from './Charts';
 
 interface BudgetViewProps {
   accounts: Account[];
@@ -41,6 +41,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
   const [openFilterMenu, setOpenFilterMenu] = useState<'accounts' | 'categories' | null>(null);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'transactions' | 'recurring'>('cashflow');
   const [kpiFocus, setKpiFocus] = useState<'in' | 'out' | 'left'>('out');
+  const [distView, setDistView] = useState<'donut' | 'bubbles'>('donut');
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
   const [cashflow, setCashflow] = useState<CashflowSummary | null>(null);
@@ -634,14 +635,38 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ accounts, hideBalances }
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">Distribution</h2>
+                <div className="pill-group">
+                  <button
+                    type="button"
+                    className={`pill-btn ${distView === 'donut' ? 'active' : ''}`}
+                    onClick={() => setDistView('donut')}
+                  >
+                    Anneau
+                  </button>
+                  <button
+                    type="button"
+                    className={`pill-btn ${distView === 'bubbles' ? 'active' : ''}`}
+                    onClick={() => setDistView('bubbles')}
+                  >
+                    Bulles
+                  </button>
+                </div>
               </div>
-              <DonutChart
-                slices={distributionSlices}
-                centerTitle={kpiFocus === 'in' ? 'Somme entrées' : 'Somme sorties'}
-                centerValue={distributionCenterVal}
-                hideBalances={hideBalances}
-                onSelectSlice={(lbl) => setExpandedCategory((prev) => (prev === lbl ? null : lbl))}
-              />
+              {distView === 'donut' ? (
+                <DonutChart
+                  slices={distributionSlices}
+                  centerTitle={kpiFocus === 'in' ? 'Somme entrées' : 'Somme sorties'}
+                  centerValue={distributionCenterVal}
+                  hideBalances={hideBalances}
+                  onSelectSlice={(lbl) => setExpandedCategory((prev) => (prev === lbl ? null : lbl))}
+                />
+              ) : (
+                <CategoryBubbles
+                  slices={distributionSlices}
+                  hideBalances={hideBalances}
+                  onSelectSlice={(lbl) => setExpandedCategory((prev) => (prev === lbl ? null : lbl))}
+                />
+              )}
             </section>
 
             {/* Monthly Bar History */}
